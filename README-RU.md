@@ -453,3 +453,8 @@ ImGuiX включает ряд внешних библиотек в качест
 ## Лицензия
 
 MIT — см. [LICENSE](./LICENSE)
+
+
+## LimiNode Lab
+
+[Сайт лаборатории](https://liminode.github.io/ru/) · [Страница проекта](https://liminode.github.io/ru/projects/imguix/) · [Поддержать лабораторию](https://liminode.github.io/ru/support/)

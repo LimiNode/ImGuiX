@@ -469,3 +469,8 @@ ImGuiX bundles several upstream libraries as git submodules:
 ## License
 
 MIT — see [LICENSE](./LICENSE)
+
+
+## LimiNode Lab
+
+[Lab website](https://liminode.github.io/) · [Project page](https://liminode.github.io/projects/imguix/) · [Support the lab](https://liminode.github.io/support/)
