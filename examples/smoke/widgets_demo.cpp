@@ -507,6 +507,7 @@ private:
             ImGuiX::Widgets::PlotOHLCChart<ImGuiX::Widgets::OhlcvBar>(title.c_str(), bars, m_state.ohlc_cfg);
         }
         if (ImGui::CollapsingHeader(u8"Metrics / Plot")) {
+            ImGuiX::Widgets::DemoCompactMetricsPlot();
             ImGuiX::Widgets::DemoMetricsPlot();
             ImGuiX::Widgets::DemoMetricsPlotSet();
             ImGuiX::Widgets::DemoDualMetricBarsPlot();
