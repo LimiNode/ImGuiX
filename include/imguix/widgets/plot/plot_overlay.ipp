@@ -1,3 +1,5 @@
+#include <algorithm>
+
 #include <imgui_internal.h>
 #include <implot_internal.h>
 
@@ -45,6 +47,19 @@ namespace ImGuiX::Widgets {
         // SameLine()/ItemSize() depend on the last widget drawn over the plot.
         window->DC = saved_window_data;
         context.LastItemData = saved_last_item;
+    }
+
+    IMGUIX_IMPL_INLINE void PlotEmptyMessage(const char* message) {
+        if (!message || !*message) return;
+        PlotOverlay({}, [&](const PlotOverlayContext& canvas) {
+            const float wrap = std::max(1.0f, canvas.plot_size.x - 2 * ImGui::GetFontSize());
+            const auto size = ImGui::CalcTextSize(message, nullptr, false, wrap);
+            ImGui::SetCursorScreenPos(ImVec2(canvas.plot_pos.x + (canvas.plot_size.x - size.x) * 0.5f,
+                canvas.plot_pos.y + std::max(0.0f, (canvas.plot_size.y - size.y) * 0.5f)));
+            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + wrap);
+            ImGui::TextDisabled("%s", message);
+            ImGui::PopTextWrapPos();
+        });
     }
 
 }  // namespace ImGuiX::Widgets

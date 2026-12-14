@@ -14,6 +14,7 @@
 #include <implot_internal.h>
 
 #include <imguix/widgets/plot/MetricsPlotData.hpp>
+#include <imguix/widgets/plot/compact_metrics.hpp>
 #include <imguix/events/MetricsPlotUpdateEvent.hpp>
 
 namespace ImGuiX::Widgets {

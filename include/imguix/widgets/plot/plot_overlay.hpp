@@ -37,6 +37,11 @@ namespace ImGuiX::Widgets {
     ///       are separate ImGui windows.
     void PlotOverlay(const PlotOverlayConfig& config, const PlotOverlayCallback& callback);
 
+    /// \brief Draw a wrapped, centered explanation on the current plot without changing layout.
+    /// \param message Localized, unformatted text, used synchronously.
+    /// \pre Called between a successful ImPlot::BeginPlot() and ImPlot::EndPlot().
+    void PlotEmptyMessage(const char* message);
+
 }  // namespace ImGuiX::Widgets
 
 #ifdef IMGUIX_HEADER_ONLY

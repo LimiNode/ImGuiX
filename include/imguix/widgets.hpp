@@ -44,6 +44,8 @@
 #include <imguix/widgets/misc/text_center.hpp>
 #include <imguix/widgets/misc/text_pair.hpp>
 
+#include <imguix/widgets/plot/compact_metrics.hpp>
+
 #include <imguix/widgets/time/date_picker.hpp>
 #include <imguix/widgets/time/days_selector.hpp>
 #include <imguix/widgets/time/hours_selector.hpp>
