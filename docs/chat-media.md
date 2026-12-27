@@ -61,3 +61,23 @@ The repository tests `chat_dib_test`, `chat_media_test`, `media_cache_test`,
 and `media_origin_test` when media is enabled. The ordinary test set remains
 available with `IMGUIX_ENABLE_MEDIA=OFF`. Windows clipboard/file-dialog and
 GPU-context behavior still require native application qualification.
+
+
+## Interactive example
+
+With the SFML backend and media support enabled, the repository builds an
+interactive host for the widget as `chat_media_demo`.
+
+```powershell
+cmake -S . -B build-mingw -G "MinGW Makefiles" `
+  -DIMGUIX_USE_SFML_BACKEND=ON `
+  -DIMGUIX_ENABLE_MEDIA=ON `
+  -DIMGUIX_BUILD_EXAMPLES=ON
+cmake --build build-mingw --target chat_media_demo --parallel 8
+```
+
+On Windows the example connects the chat hooks to the native clipboard and file
+picker. `Ctrl+V` imports text or an image from the clipboard. The file picker
+accepts PNG, JPEG, TXT, and LOG files and supports selecting several files in
+one operation. The header button switches the sample UI between English and
+Russian.

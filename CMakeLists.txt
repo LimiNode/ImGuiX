@@ -679,6 +679,45 @@ if(IMGUIX_BUILD_EXAMPLES)
         )
     endforeach()
 
+    # Interactive chat/media host. It exercises the platform file and image
+    # adapters in addition to the reusable header-only chat widget.
+    if(IMGUIX_ENABLE_MEDIA AND IMGUIX_USE_SFML_BACKEND)
+        add_executable(chat_media_demo
+            "${PROJECT_SOURCE_DIR}/examples/chat_media/chat_media_demo.cpp"
+        )
+        target_compile_definitions(chat_media_demo PRIVATE
+            IMGUIX_HEADER_ONLY IMGUIX_DEMO IMGUIX_USE_SFML_BACKEND IMGUIX_ENABLE_MEDIA
+        )
+        target_include_directories(chat_media_demo PRIVATE
+            "${CMAKE_CURRENT_LIST_DIR}/include"
+            "${_IMGUI_DIR}/misc/cpp"
+            "${PROJECT_SOURCE_DIR}/libs/hmac-cpp"
+            "${PROJECT_SOURCE_DIR}/libs/SFML/extlibs/headers/stb_image"
+            "${PROJECT_SOURCE_DIR}/libs/SFML/extlibs/headers/glad/include"
+        )
+        target_link_libraries(chat_media_demo PRIVATE
+            ${IMGUI_LIB} ${BACKEND_LIBS} fmt::fmt nlohmann_json::nlohmann_json
+        )
+        if(TARGET imguix_media)
+            target_link_libraries(chat_media_demo PRIVATE imguix_media)
+        else()
+            target_compile_definitions(chat_media_demo PRIVATE IMGUIX_MEDIA_HEADER_ONLY)
+            target_link_libraries(chat_media_demo PRIVATE hmac)
+        endif()
+        if(WIN32)
+            target_link_libraries(chat_media_demo PRIVATE gdi32 user32 comdlg32 opengl32)
+        endif()
+        imguix_add_assets(chat_media_demo
+            DEST_RUNTIME data
+            DIRS ${PROJECT_SOURCE_DIR}/assets/data
+            EXCLUDE_DIRS web
+        )
+        imguix_copy_and_embed_app_icon(chat_media_demo)
+        set_target_properties(chat_media_demo PROPERTIES
+            RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/examples"
+        )
+    endif()
+
 endif()
 
 # ===== Install / Export =====

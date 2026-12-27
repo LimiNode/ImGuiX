@@ -7,6 +7,7 @@
 #include "chat_png.hpp"
 #include <stdexcept>
 #include <windows.h>
+#include <cwchar>
 #include <commdlg.h>
 
 namespace ImGuiX::Widgets {
@@ -60,22 +61,43 @@ inline std::optional<ChatFile> GetChatClipboardImageWin32(
     return file;
 }
 
-/// \brief Display a single-file picker without changing the working directory.
+/// \brief Display a multi-file picker without changing the working directory.
 /// \param owner Native window handle for modality.
-/// \return A user-selected path or null on cancel.
+/// \return Selected paths, or an empty vector on cancel.
 /// \throws std::runtime_error On common dialog failure.
-inline std::optional<std::filesystem::path> PickChatPathWin32(HWND owner) {
-    std::vector<wchar_t> path(32768, L'\0');
+inline std::vector<std::filesystem::path> PickChatPathsWin32(HWND owner) {
+    std::vector<wchar_t> buffer(32768, L'\0');
     OPENFILENAMEW dialog{};
     dialog.lStructSize = sizeof(dialog);
     dialog.hwndOwner = owner;
-    dialog.lpstrFile = path.data();
-    dialog.nMaxFile = static_cast<DWORD>(path.size());
+    dialog.lpstrFile = buffer.data();
+    dialog.nMaxFile = static_cast<DWORD>(buffer.size());
     dialog.lpstrFilter = L"PNG, JPEG, TXT, LOG\0*.png;*.jpg;*.jpeg;*.txt;*.log\0";
-    dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_EXPLORER;
-    if (GetOpenFileNameW(&dialog)) return std::filesystem::path(path.data());
-    if (CommDlgExtendedError()) throw std::runtime_error("File picker failed");
-    return {};
+    dialog.Flags = OFN_ALLOWMULTISELECT | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST |
+                   OFN_NOCHANGEDIR | OFN_EXPLORER;
+    if (!GetOpenFileNameW(&dialog)) {
+        if (CommDlgExtendedError()) throw std::runtime_error("File picker failed");
+        return {};
+    }
+
+    const std::wstring first_name(buffer.data());
+    const std::filesystem::path first(first_name);
+    const wchar_t* cursor = buffer.data() + first_name.size() + 1;
+    if (!*cursor) return { first };
+    const auto directory = first;
+    std::vector<std::filesystem::path> result;
+    while (*cursor) {
+        result.push_back(directory / cursor);
+        cursor += std::wcslen(cursor) + 1;
+    }
+    return result;
+}
+
+/// \brief Compatibility wrapper for hosts that only accept one path.
+inline std::optional<std::filesystem::path> PickChatPathWin32(HWND owner) {
+    auto paths = PickChatPathsWin32(owner);
+    if (paths.empty()) return {};
+    return paths.front();
 }
 
 } // namespace ImGuiX::Widgets
