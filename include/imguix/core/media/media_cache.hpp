@@ -100,9 +100,5 @@ private:
 
 } // namespace ImGuiX::Media
 
-#ifdef IMGUIX_MEDIA_HEADER_ONLY
-#include "media_cache.ipp"
-#endif
-
 #endif
 

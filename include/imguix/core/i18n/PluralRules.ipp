@@ -1,4 +1,4 @@
-#include <filesystem>
+﻿#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -10,7 +10,7 @@
 
 namespace ImGuiX::I18N {
 
-    bool PluralRules::load_from_file(const std::string& path) {
+    inline bool PluralRules::load_from_file(const std::string& path) {
         std::error_code ec;
         if (!fs::exists(path, ec)) return false;
 
@@ -44,7 +44,7 @@ namespace ImGuiX::I18N {
         return !rules_.empty();
     }
 
-    std::string PluralRules::category(const std::string& lang, long long n) const {
+    inline std::string PluralRules::category(const std::string& lang, long long n) const {
         // Try loaded rules first
         if (auto it = rules_.find(lang); it != rules_.end()) {
             for (const auto& r : it->second.rules) {
@@ -65,14 +65,14 @@ namespace ImGuiX::I18N {
         return (n == 1) ? u8"one" : u8"other";
     }
 
-    std::string PluralRules::read_file(const std::string& path) {
+    inline std::string PluralRules::read_file(const std::string& path) {
         std::ifstream ifs(path, std::ios::binary);
         if (!ifs) return {};
         std::ostringstream oss; oss << ifs.rdbuf();
         return oss.str();
     }
 
-    bool PluralRules::eval_rule(const nlohmann::json& r, long long n) {
+    inline bool PluralRules::eval_rule(const nlohmann::json& r, long long n) {
         // order of precedence: structural keys (all/any/not/true), then simple predicates in this node
         if (r.contains(u8"true") && r[u8"true"].is_boolean() && r[u8"true"].get<bool>()) return true;
 

@@ -87,6 +87,8 @@ struct ChatHooks {
     std::function<std::optional<ChatFile>()> clipboard_image;
     std::function<bool(const ChatDraft&)> submit;
     std::function<void(const ChatMessage&)> render_text;
+    /// Optional bounded thumbnail. Return false to show the built-in type badge.
+    std::function<bool(const ChatAttachment&, float, float)> preview_box;
 };
 
 /// \brief Validate and acquire one draft attachment.

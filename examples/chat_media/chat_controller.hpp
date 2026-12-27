@@ -28,13 +28,18 @@ struct ChatController {
         };
         hooks.release = [this](const auto& a) { items.erase(a.id); };
         hooks.open = [this](const auto& a) { selected = find(a.id); };
-        hooks.preview = [this, &views](const auto& a) {
-            auto it = items.find(a.id);
-            if (it == items.end()) return;
-            if (!it->second->ready()) { ImGui::TextDisabled("..."); return; }
-            auto file = it->second->get().file;
-            if (!file) { ImGui::TextDisabled("[x]"); return; }
-            if (views.thumbnail(file)) selected = file;
+        hooks.preview_box = [this, &views](const auto& a, float width, float height) {
+            const auto iter = items.find(a.id);
+            if (iter == items.end()) return false;
+            if (!iter->second->ready()) { ImGui::TextDisabled("..."); return true; }
+            const auto file = iter->second->get().file;
+            if (!file) { ImGui::TextDisabled("[x]"); return true; }
+            if (file->rgba.empty() || !file->width || !file->height) return false;
+            const auto scale = (std::min)({1.f, width/file->width, height/file->height});
+            auto p = ImGui::GetCursorScreenPos();
+            ImGui::SetCursorScreenPos({p.x+(width-scale*file->width)*0.5f, p.y+(height-scale*file->height)*0.5f});
+            views.thumbnail(file, {width, height});
+            return true;
         };
         hooks.submit = [this](const Widgets::ChatDraft& draft) {
             std::vector<Media::File> files;

@@ -17,6 +17,7 @@ option(IMGUIX_HEADER_ONLY      "Header-only mode (no .cpp compiled)" OFF)
 option(IMGUIX_BUILD_SHARED     "Build ImGuiX as shared library" OFF)
 option(IMGUIX_BUILD_TESTS      "Build tests in tests/ folder"   ON)
 option(IMGUIX_BUILD_EXAMPLES   "Build examples in examples/ folder" ON)
+option(IMGUIX_ENABLE_MEDIA     "Build the optional asynchronous media cache" OFF)
 
 # Backend selection
 option(IMGUIX_USE_SFML_BACKEND "Use SFML backend via ImGui-SFML" ON)
@@ -139,6 +140,56 @@ include(cmake/ImGuiXDemos.cmake)
 imguix_use_or_fetch_fmt(FMT_TARGET)                 # Expect fmt::fmt
 imguix_use_or_fetch_nlohmann_json(JSON_TARGET)      # Always nlohmann_json::nlohmann_json or alias
 
+if(IMGUIX_ENABLE_MEDIA)
+    set(IMGUIX_MEDIA_HMAC_DIR "${PROJECT_SOURCE_DIR}/libs/hmac-cpp" CACHE PATH
+        "Source directory of the pinned hmac-cpp")
+    if(IMGUIX_SFML_SRC_DIR)
+        set(_IMGUIX_MEDIA_SFML_DIR "${IMGUIX_SFML_SRC_DIR}")
+    else()
+        set(_IMGUIX_MEDIA_SFML_DIR "${PROJECT_SOURCE_DIR}/libs/SFML")
+    endif()
+    set(IMGUIX_MEDIA_STB_DIR "${_IMGUIX_MEDIA_SFML_DIR}/extlibs/headers/stb_image" CACHE PATH
+        "Directory containing the approved stb_image headers")
+    if(NOT EXISTS "${IMGUIX_MEDIA_HMAC_DIR}/sha256.hpp")
+        message(FATAL_ERROR "IMGUIX_MEDIA_HMAC_DIR must contain sha256.hpp")
+    endif()
+    if(NOT EXISTS "${IMGUIX_MEDIA_STB_DIR}/stb_image.h")
+        message(FATAL_ERROR "IMGUIX_MEDIA_STB_DIR must contain stb_image.h")
+    endif()
+
+    if(NOT TARGET hmac)
+        set(_IMGUIX_HMAC_BUILD_EXAMPLE ${BUILD_EXAMPLE})
+        set(_IMGUIX_HMAC_BUILD_TESTS ${BUILD_TESTS})
+        set(BUILD_EXAMPLE OFF CACHE BOOL "" FORCE)
+        set(BUILD_TESTS OFF CACHE BOOL "" FORCE)
+        add_subdirectory("${IMGUIX_MEDIA_HMAC_DIR}"
+            "${CMAKE_BINARY_DIR}/_deps/hmac-cpp" EXCLUDE_FROM_ALL)
+        # hmac-cpp is a source dependency. Rewrite its exported include path so
+        # an installed ImGuiX package never points at this checkout.
+        set_target_properties(hmac PROPERTIES
+            INTERFACE_INCLUDE_DIRECTORIES
+                "$<BUILD_INTERFACE:${IMGUIX_MEDIA_HMAC_DIR}>;$<INSTALL_INTERFACE:include/hmac_cpp>")
+        set(_IMGUIX_MEDIA_OWNS_HMAC ON)
+        set(BUILD_EXAMPLE ${_IMGUIX_HMAC_BUILD_EXAMPLE} CACHE BOOL "" FORCE)
+        set(BUILD_TESTS ${_IMGUIX_HMAC_BUILD_TESTS} CACHE BOOL "" FORCE)
+    endif()
+
+    add_library(imguix_media STATIC src/media/media_cache.cpp)
+    add_library(ImGuiX::media ALIAS imguix_media)
+    set_target_properties(imguix_media PROPERTIES EXPORT_NAME media)
+    target_include_directories(imguix_media
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_LIST_DIR}/include>
+            $<INSTALL_INTERFACE:include>
+        PRIVATE
+            "${IMGUIX_MEDIA_HMAC_DIR}"
+            "${IMGUIX_MEDIA_STB_DIR}"
+    )
+    target_link_libraries(imguix_media PRIVATE hmac)
+    target_compile_features(imguix_media PUBLIC cxx_std_17)
+    target_compile_definitions(imguix_media PUBLIC IMGUIX_ENABLE_MEDIA)
+endif()
+
 # ===== Resolve GUI/backend deps =====
 set(BACKEND_LIBS "")
 set(IMGUI_LIB imgui::imgui)
@@ -226,7 +277,10 @@ if(IMGUIX_HEADER_ONLY)
     )
 
     # Allow user configuration overrides via IMGUI_USER_CONFIG
-    target_include_directories(imguix INTERFACE "${IMGUIX_USER_CONFIG_DIR}")
+    target_include_directories(imguix INTERFACE
+        $<BUILD_INTERFACE:${IMGUIX_USER_CONFIG_DIR}>
+        $<INSTALL_INTERFACE:include>
+    )
     target_compile_definitions(imguix INTERFACE IMGUI_USER_CONFIG="${IMGUIX_USER_CONFIG_NAME}")
 
     # Variant B: when vendoring, add json headers to build include path
@@ -289,6 +343,10 @@ if(IMGUIX_HEADER_ONLY)
     
     if(IMGUIX_USE_IMGUI_MD)
         target_compile_definitions(imguix INTERFACE IMGUIX_ENABLE_IMGUI_MD)
+    endif()
+
+    if(IMGUIX_ENABLE_MEDIA)
+        target_link_libraries(imguix INTERFACE ImGuiX::media)
     endif()
 
 
@@ -412,12 +470,18 @@ else()
         target_link_libraries(imguix PRIVATE ${IMGUI_MD_TARGET})
     endif()
 
+    if(IMGUIX_ENABLE_MEDIA)
+        target_link_libraries(imguix PUBLIC ImGuiX::media)
+    endif()
+
 endif()
 
 # ===== Tests =====
 if(IMGUIX_BUILD_TESTS)
     enable_testing()
     file(GLOB TESTS CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/tests/*.cpp")
+    set(_IMGUIX_MEDIA_TESTS chat_dib_test chat_media_test chat_frame_test media_cache_test media_origin_test)
+    set(_IMGUIX_MARKDOWN_TESTS media_cache_test)
     list(REMOVE_ITEM TESTS
         "${PROJECT_SOURCE_DIR}/tests/test_layout_primitives_multi_tu_support.cpp")
 
@@ -435,6 +499,10 @@ if(IMGUIX_BUILD_TESTS)
 
     foreach(TEST_FILE ${TESTS})
         get_filename_component(TEST_NAME "${TEST_FILE}" NAME_WE)
+        if(TEST_NAME IN_LIST _IMGUIX_MARKDOWN_TESTS AND NOT IMGUIX_USE_IMGUI_MD)
+            message(STATUS "Skipping ${TEST_NAME}: Markdown support is disabled")
+            continue()
+        endif()
         add_executable(${TEST_NAME} "${TEST_FILE}")
 
         if(TEST_NAME STREQUAL "test_layout_primitives_header_only")
@@ -473,6 +541,15 @@ if(IMGUIX_BUILD_TESTS)
         target_link_libraries(${TEST_NAME} PRIVATE ImGuiX::imguix)
         target_link_libraries(${TEST_NAME} PRIVATE ${IMGUI_LIB} ${BACKEND_LIBS})
         target_link_libraries(${TEST_NAME} PRIVATE fmt::fmt nlohmann_json::nlohmann_json)
+
+        if(IMGUIX_ENABLE_MEDIA AND TEST_NAME IN_LIST _IMGUIX_MEDIA_TESTS)
+            target_compile_definitions(${TEST_NAME} PRIVATE IMGUIX_ENABLE_MEDIA)
+            target_include_directories(${TEST_NAME} PRIVATE
+                "${IMGUIX_MEDIA_STB_DIR}"
+                "${IMGUIX_MEDIA_HMAC_DIR}"
+            )
+            target_link_libraries(${TEST_NAME} PRIVATE ImGuiX::media)
+        endif()
 
         if(IMGUIX_USE_IMPLOT)
             target_compile_definitions(${TEST_NAME} PRIVATE IMGUIX_ENABLE_IMPLOT)
@@ -560,6 +637,26 @@ install(TARGETS imguix
     RUNTIME DESTINATION bin
     INCLUDES DESTINATION include
 )
+if(TARGET imguix_media)
+    install(TARGETS imguix_media
+        EXPORT ImGuiXTargets
+        ARCHIVE DESTINATION lib
+        LIBRARY DESTINATION lib
+        RUNTIME DESTINATION bin
+    )
+    if(_IMGUIX_MEDIA_OWNS_HMAC)
+        install(TARGETS hmac
+            EXPORT ImGuiXTargets
+            ARCHIVE DESTINATION lib
+            LIBRARY DESTINATION lib
+            RUNTIME DESTINATION bin
+        )
+        install(DIRECTORY "${IMGUIX_MEDIA_HMAC_DIR}/"
+            DESTINATION include/hmac_cpp
+            FILES_MATCHING PATTERN "*.hpp"
+        )
+    endif()
+endif()
 
 # ===== Examples =====
 if(IMGUIX_BUILD_EXAMPLES)
@@ -698,12 +795,7 @@ if(IMGUIX_BUILD_EXAMPLES)
         target_link_libraries(chat_media_demo PRIVATE
             ${IMGUI_LIB} ${BACKEND_LIBS} fmt::fmt nlohmann_json::nlohmann_json
         )
-        if(TARGET imguix_media)
-            target_link_libraries(chat_media_demo PRIVATE imguix_media)
-        else()
-            target_compile_definitions(chat_media_demo PRIVATE IMGUIX_MEDIA_HEADER_ONLY)
-            target_link_libraries(chat_media_demo PRIVATE hmac)
-        endif()
+        target_link_libraries(chat_media_demo PRIVATE ImGuiX::media)
         if(WIN32)
             target_link_libraries(chat_media_demo PRIVATE gdi32 user32 comdlg32 opengl32)
         endif()
@@ -833,6 +925,21 @@ if(IMGUIX_SDK_BUNDLE_DEPS)
     endif()
 
     imguix_install_target_with_headers(imgui)
+
+    # Dear ImGui's static target carries a private FreeType dependency when
+    # IMGUIX_IMGUI_FREETYPE is enabled. Export that dependency with the SDK so
+    # an installed package remains self-contained for static consumers.
+    if(TARGET freetype)
+        imguix_install_target_with_headers(freetype)
+        if(EXISTS "${PROJECT_SOURCE_DIR}/libs/freetype/include/freetype2")
+            install(DIRECTORY "${PROJECT_SOURCE_DIR}/libs/freetype/include/freetype2"
+                    DESTINATION include)
+        endif()
+    elseif(TARGET Freetype::Freetype)
+        # A system/imported target is intentionally not installed. Consumers
+        # must provide the same external FreeType package in this case.
+        message(STATUS "SDK: using external FreeType target; it is not bundled")
+    endif()
 
 
     # --- ImGui-SFML: static library and headers ---

@@ -3,8 +3,23 @@
 The optional chat/media layer is enabled with `IMGUIX_ENABLE_MEDIA=ON`. The
 chat state and `DrawChat` widget are header-only and can be used without the
 cache, Markdown, curl, a renderer, or a server. `MediaCache` is available as
-the compiled `ImGuiX::media` target. A header-only consumer may define
-`IMGUIX_MEDIA_HEADER_ONLY` and include the public media header instead.
+the compiled `ImGuiX::media` target, including when `IMGUIX_HEADER_ONLY=ON`.
+Link this target for a single decoder implementation across translation units.
+It has the same name in the build tree and the installed SDK. This replaces
+the experimental `IMGUIX_MEDIA_HEADER_ONLY` switch.
+
+The build takes `IMGUIX_MEDIA_STB_DIR` (headers) and `IMGUIX_MEDIA_HMAC_DIR`
+(sources) from the pinned dependencies by default. A parent project can point
+these paths at its existing checkouts. Applications using the optional Win32
+clipboard encoder supply `stb_image_write.h` separately and define
+`STB_IMAGE_WRITE_IMPLEMENTATION` in one source file only.
+
+The SFML 3 example uses `SfmlTextures` to own textures. For a desktop GL3
+renderer, use the optional GL3 upload/release hooks with its own GL loader.
+Call `ImageViews::afterRender()` after the renderer consumes draw commands and
+`clear()` before destroying the active context. The example transfers attachment
+references to message-specific keys when accepting drafts. A long-running
+host should release old references and reopen files by their persistent IDs.
 
 ## Cache lifetime
 
@@ -57,8 +72,8 @@ cache for ordinary relative links.
 
 ## Verification
 
-The repository tests `chat_dib_test`, `chat_media_test`, `media_cache_test`,
-and `media_origin_test` when media is enabled. The ordinary test set remains
+The media profile includes `chat_dib_test`, `chat_media_test`, `chat_frame_test`,
+and `media_origin_test`. The current `media_cache_test` also requires Markdown. The ordinary test set remains
 available with `IMGUIX_ENABLE_MEDIA=OFF`. Windows clipboard/file-dialog and
 GPU-context behavior still require native application qualification.
 
@@ -81,3 +96,9 @@ picker. `Ctrl+V` imports text or an image from the clipboard. The file picker
 accepts PNG, JPEG, TXT, and LOG files and supports selecting several files in
 one operation. The header button switches the sample UI between English and
 Russian.
+
+
+Attachments wrap in rows. The draft scrolls after one or two rows depending
+on window height. Use `ChatHooks::preview_box` for bounded previews. Return
+false to show a file badge. `Ctrl+Enter` sends with the default ImGui keyboard
+configuration, and `Enter` inserts a newline. Send is at the right edge.
