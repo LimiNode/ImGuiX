@@ -129,6 +129,17 @@ namespace ImGuiX::I18N {
         /// \note Resolves: <base>/<lang>/<key>.md then <base>/<default>/<key>.md.
         std::string doc(std::string_view doc_key) const;
 
+        /// \brief Markdown body and relative path selected after language fallback.
+        struct MarkdownDocument {
+            std::string text;
+            std::string relative_path;
+        };
+
+        /// \brief Load a Markdown document and report its language-relative source path.
+        /// \param doc_key Trusted application document key.
+        /// \return Empty fields when no language contains the document.
+        MarkdownDocument doc_with_origin(std::string_view doc_key) const;
+
         /// \brief Clear all runtime caches (labels and markdown).
         void clear_caches() {
             m_label_cache.clear();

@@ -59,6 +59,9 @@
 // --- Notification system ---
 #include "core/notify/NotificationManager.hpp"     ///< Toast notification manager
 
+// --- Optional media cache ---
+#include "core/media/media_cache.hpp"               ///< Scoped asynchronous media cache
+
 // --- Controller and model interfaces ---
 #include "core/application/ApplicationContext.hpp" ///< Interface for application access
 #include "core/window/WindowInterface.hpp"         ///< Interface for window control

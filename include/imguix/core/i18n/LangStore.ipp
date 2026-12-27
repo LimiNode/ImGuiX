@@ -194,11 +194,19 @@ namespace ImGuiX::I18N {
     }
 
     std::string LangStore::doc(std::string_view doc_key) const {
-        if (auto s = load_md_cached(m_current_lang, doc_key); !s.empty()) return s;
-        if (m_current_lang != m_default_lang) {
-            if (auto s = load_md_cached(m_default_lang, doc_key); !s.empty()) return s;
-        }
-        return {};
+        return doc_with_origin(doc_key).text;
+    }
+
+    LangStore::MarkdownDocument LangStore::doc_with_origin(std::string_view doc_key) const {
+        const auto resolve = [&](const std::string& lang) -> MarkdownDocument {
+            auto text = load_md_cached(lang, doc_key);
+            if (text.empty()) return {};
+            return {std::move(text), lang + "/" + std::string(doc_key) + ".md"};
+        };
+        auto result = resolve(m_current_lang);
+        if (result.text.empty() && m_current_lang != m_default_lang)
+            return resolve(m_default_lang);
+        return result;
     }
 
     std::string LangStore::plural_suffix(long long n) const {
