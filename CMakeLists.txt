@@ -205,6 +205,10 @@ if(IMGUIX_USE_IMSPINNER)
 endif()
 
 if(IMGUIX_USE_IMGUI_MD)
+    if(NOT TARGET imgui::imgui)
+        imguix_use_or_fetch_imgui(IMGUI_TARGET)
+        set(IMGUI_LIB "${IMGUI_TARGET}")
+    endif()
     imguix_use_or_fetch_imgui_md(IMGUI_MD_TARGET)
 endif()
 
