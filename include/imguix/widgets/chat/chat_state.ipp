@@ -82,6 +82,20 @@ inline bool hasContent(const ChatDraft& draft) {
     return !draft.attachments.empty() || draft.text.find_first_not_of(" \t\r\n") != std::string::npos;
 }
 
+/// \brief Test an addition against the aggregate draft quota without unsigned wraparound.
+/// \param draft Current attachments.
+/// \param bytes Additional payload size.
+/// \param config Draft byte budget.
+/// \return True when the combined payload fits.
+inline bool fitsDraft(const ChatDraft& draft, std::size_t bytes, const ChatConfig& config) {
+    auto remaining = config.max_total_bytes;
+    for (const auto& item : draft.attachments) {
+        if (item.byte_count > remaining) return false;
+        remaining -= item.byte_count;
+    }
+    return bytes <= remaining;
+}
+
 } // namespace chat_detail
 
 inline bool AttachChatFile(
@@ -97,6 +111,10 @@ inline bool AttachChatFile(
     }
     state.error = chat_detail::validate(file, config);
     if (state.error != ChatError::None) return false;
+    if (!chat_detail::fitsDraft(state.draft, file.bytes.size(), config)) {
+        state.error = ChatError::TotalSize;
+        return false;
+    }
     ChatAttachment item{ {}, file.name, file.bytes.size() };
     list.reserve(list.size() + 1);
     state.error = ChatError::Storage;
@@ -131,7 +149,8 @@ inline bool SubmitChatDraft(ChatState& state, const ChatHooks& hooks) {
     if (!chat_detail::hasContent(state.draft)) return false;
     state.error = ChatError::Rejected;
     try {
-        if (!hooks.submit || !hooks.submit(state.draft)) return false;
+        if ((hooks.can_submit && !hooks.can_submit()) || !hooks.submit || !hooks.submit(state.draft))
+            return false;
     } catch (...) {
         return false;
     }

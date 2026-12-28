@@ -12,16 +12,19 @@
 
 namespace ImGuiX::Widgets {
 
-/// \brief Read registered PNG or CF_DIBV5 and CF_DIB screenshots on demand.
+/// \brief Independent copy of a registered PNG or packed DIB. No OS handles survive.
+struct ChatClipboardImage {
+    bool is_png;
+    std::vector<std::uint8_t> data;
+};
+
+/// \brief Snapshot an image during the UI paste callback without conversion or file I/O.
 /// \param owner Native window handle for the clipboard.
-/// \param config Attachment policies.
-/// \return An image or null if the clipboard contains no supported image format.
-/// \throws std::runtime_error On lock failure, malformed image, size or encoding error.
-/// \note Invoke from ChatHooks::clipboard_image. The editor catches adapter errors.
-inline std::optional<ChatFile> GetChatClipboardImageWin32(
-        HWND owner,
-        const ChatConfig& config = {}
-) {
+/// \param max_bytes Maximum raw allocation to copy, including DIB headers and padding.
+/// \return Owned bytes or null when the editor should try plain text instead.
+/// \throws std::runtime_error On lock failure.
+/// \throws std::length_error When the clipboard image exceeds the raw byte quota.
+inline std::optional<ChatClipboardImage> CopyChatClipboardWin32(HWND owner, std::size_t max_bytes) {
     const UINT png = RegisterClipboardFormatW(L"PNG");
     const auto supported = [png]() -> UINT {
         if (png && IsClipboardFormatAvailable(png)) return png;
@@ -30,34 +33,46 @@ inline std::optional<ChatFile> GetChatClipboardImageWin32(
         return 0;
     };
     if (!supported()) return {};
-    std::optional<ChatRgb> rgb;
-    {
-        if (!OpenClipboard(owner)) throw std::runtime_error("Clipboard unavailable");
-        struct ClipboardGuard {
-            ~ClipboardGuard() { CloseClipboard(); }
-        } guard;
-        const auto format = supported();
-        if (!format) return {};
-        const auto block = static_cast<HGLOBAL>(GetClipboardData(format));
-        if (!block) throw std::runtime_error("Clipboard image unavailable");
-        const auto size = GlobalSize(block);
-        if (!size) throw std::runtime_error("Empty clipboard image");
-        const auto* data = static_cast<const std::uint8_t*>(GlobalLock(block));
-        if (!data) throw std::runtime_error("Clipboard lock failed");
-        struct LockGuard {
-            HGLOBAL block;
-            ~LockGuard() { GlobalUnlock(block); }
-        } lock{ block };
-        if (format == png) {
-            auto file = CopyChatPng(data, size, config.max_image_bytes);
-            if (!file) throw std::runtime_error("Invalid PNG or byte quota exceeded");
-            return file;
-        }
-        rgb = DecodeChatDib(data, size);
-    }
-    if (!rgb) throw std::runtime_error("Unsupported DIB");
-    auto file = EncodeChatPng(*rgb, config.max_image_bytes);
-    if (!file) throw std::runtime_error("PNG encoding failed or exceeded quota");
+    if (!OpenClipboard(owner)) throw std::runtime_error("Clipboard unavailable");
+    struct ClipboardGuard {
+        ~ClipboardGuard() { CloseClipboard(); }
+    } guard;
+    const auto format = supported();
+    if (!format) return {};
+    const auto block = static_cast<HGLOBAL>(GetClipboardData(format));
+    if (!block) throw std::runtime_error("Clipboard image unavailable");
+    const auto size = GlobalSize(block);
+    if (!size) throw std::runtime_error("Invalid clipboard image size");
+    if (size > max_bytes) throw std::length_error("Clipboard image over quota");
+    const auto* data = static_cast<const std::uint8_t*>(GlobalLock(block));
+    if (!data) throw std::runtime_error("Clipboard lock failed");
+    struct LockGuard {
+        HGLOBAL block;
+        ~LockGuard() { GlobalUnlock(block); }
+    } lock{block};
+    return ChatClipboardImage{format == png, {data, data + size}};
+}
+
+/// \brief Convert a snapshot outside the clipboard lock, preferably on a worker.
+/// \param image Owned raw clipboard bytes.
+/// \param max_bytes Encoded PNG size limit.
+/// \return A valid candidate, or null on malformed input or quota failure.
+inline std::optional<ChatFile> ConvertChatClipboardWin32(const ChatClipboardImage& image, std::size_t max_bytes) {
+    if (image.is_png) return CopyChatPng(image.data.data(), image.data.size(), max_bytes);
+    auto rgb = DecodeChatDib(image.data.data(), image.data.size());
+    return rgb ? EncodeChatPng(*rgb, max_bytes) : std::nullopt;
+}
+
+/// \brief Synchronous compatibility helper. Prefer CopyChatClipboardWin32 for interactive editors.
+/// \param owner Native window handle for the clipboard.
+/// \param config Attachment policies.
+/// \return An image or null if the clipboard contains no supported image format.
+/// \throws std::runtime_error On lock failure, malformed image, size or encoding error.
+inline std::optional<ChatFile> GetChatClipboardImageWin32(HWND owner, const ChatConfig& config = {}) {
+    auto image = CopyChatClipboardWin32(owner, (std::max)(config.max_image_bytes, std::size_t(65) * 1024 * 1024));
+    if (!image) return {};
+    auto file = ConvertChatClipboardWin32(*image, config.max_image_bytes);
+    if (!file) throw std::runtime_error("Invalid clipboard image or byte quota exceeded");
     return file;
 }
 

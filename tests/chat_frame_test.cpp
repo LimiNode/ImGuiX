@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
+#include <random>
 
 using namespace ImGuiX;
 using namespace ImGuiX::Widgets;
@@ -16,9 +17,14 @@ using namespace ImGuiX::Media;
 } } while (false)
 
 int main() {
-    const auto root = std::filesystem::temp_directory_path() / "imguix-chat-frame";
+    const auto root = std::filesystem::temp_directory_path() /
+        ("imguix-chat-frame-" + std::to_string(std::random_device{}()));
     std::error_code ec;
-    std::filesystem::remove_all(root, ec);
+    CHECK(std::filesystem::create_directory(root));
+    struct Cleanup {
+        std::filesystem::path dir;
+        ~Cleanup() { std::error_code error; std::filesystem::remove_all(dir, error); }
+    } cleanup{root};
     std::filesystem::create_directories(root / "resources", ec);
     CHECK(!ec);
 
@@ -37,6 +43,7 @@ int main() {
     chat.history.push_back({"m1", "Test", "A rendered message", {}});
 
     ImGui::CreateContext();
+    ImGui::GetIO().IniFilename = nullptr;
     ImGui::GetIO().DisplaySize = {640.0f, 480.0f};
     unsigned char* pixels = nullptr;
     int width = 0;
@@ -50,6 +57,5 @@ int main() {
     CHECK(ImGui::GetDrawData() != nullptr);
     ImGui::DestroyContext();
 
-    std::filesystem::remove_all(root, ec);
     std::cout << "Chat frame rendered successfully\n";
 }

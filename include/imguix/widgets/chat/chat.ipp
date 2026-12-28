@@ -75,6 +75,7 @@ private:
     /// \param ctx Context expected by the original clipboard handler.
     /// \return Native text pointer valid for ImGui's synchronous paste operation.
     const char* read(ImGuiContext* ctx) {
+        if (m_hooks.queue_clipboard_image && m_hooks.queue_clipboard_image()) return nullptr;
         if (m_hooks.clipboard_image) {
             pending = m_hooks.clipboard_image();
             if (pending) return nullptr;
@@ -214,7 +215,8 @@ inline bool drawFile(const ChatAttachment& item, const ChatHooks& hooks,
         if (item.byte_count >= 1048576) std::snprintf(bytes,sizeof(bytes),"%.1f MiB",item.byte_count/1048576.0);
         else if (item.byte_count >= 1024) std::snprintf(bytes,sizeof(bytes),"%.1f KiB",item.byte_count/1024.0);
         else std::snprintf(bytes,sizeof(bytes),"%zu B",item.byte_count);
-        list->AddText({left,p.y+em*2.28f},ImGui::GetColorU32(ImGuiCol_TextDisabled),bytes);
+        const char* status = hooks.attachment_status ? hooks.attachment_status(item) : nullptr;
+        list->AddText({left,p.y+em*2.28f}, ImGui::GetColorU32(ImGuiCol_TextDisabled), status ? status : bytes);
         list->PopClipRect();
     }
     bool erase = false;
@@ -280,7 +282,29 @@ inline void drawHistory(
         const ChatHooks& hooks
 ) {
     const bool is_at_bottom = ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 1.0f;
-    for (const auto& message : messages) {
+    const auto width = ImGui::GetContentRegionAvail().x;
+    const auto em = ImGui::GetFontSize();
+    const auto spacing = ImGui::GetStyle().ItemSpacing.y;
+    if (!hooks.layout_revision || state.layout_width != width || state.layout_font != em ||
+            state.layout_spacing != spacing) {
+        state.extents.clear();
+        state.layout_width = width;
+        state.layout_font = em;
+        state.layout_spacing = spacing;
+    }
+    if (hooks.layout_revision) state.extents.resize(messages.size());
+    for (std::size_t i = 0; i < messages.size(); ++i) {
+        const auto& message = messages[i];
+        const auto revision = hooks.layout_revision ? hooks.layout_revision(message) : std::nullopt;
+        auto* extent = hooks.layout_revision ? &state.extents[i] : nullptr;
+        const auto top = ImGui::GetCursorScreenPos().y;
+        // Variable-height Markdown cannot use a uniform list clipper. Reuse measured
+        // geometry only when the host can certify that the message has not changed.
+        if (revision && extent && extent->height > spacing && extent->id == message.id &&
+                extent->revision == *revision && !ImGui::IsRectVisible({width, extent->height})) {
+            ImGui::Dummy({1.f, extent->height - spacing});
+            continue;
+        }
         ImGui::PushID(message.id.c_str());
         ImGui::TextDisabled("%s", message.author.c_str());
         if (!message.text.empty() && hooks.render_text) {
@@ -293,6 +317,10 @@ inline void drawHistory(
         drawGrid(message.attachments, hooks);
         ImGui::Separator();
         ImGui::PopID();
+        if (extent) {
+            if (revision) *extent = {message.id, *revision, ImGui::GetCursorScreenPos().y - top};
+            else extent->height = 0;
+        }
     }
     const std::string latest = messages.empty() ? std::string() : messages.back().id;
     if (state.last_message_id != latest && is_at_bottom) ImGui::SetScrollHereY(1.0f);
@@ -395,10 +423,12 @@ inline void DrawChat(
     }
     ImGui::SameLine();
     ImGui::SetCursorScreenPos({(std::max)(ImGui::GetCursorScreenPos().x, right-send_width), ImGui::GetCursorScreenPos().y});
-    ImGui::BeginDisabled(!hooks.submit || !chat_detail::hasContent(state.draft));
+    const bool can_send = hooks.submit && chat_detail::hasContent(state.draft) &&
+                          (!hooks.can_submit || hooks.can_submit());
+    ImGui::BeginDisabled(!can_send);
     if (chat_detail::sendButton(labels.send,send_width,show_name)) is_send=true;
     ImGui::EndDisabled();
-    if (is_send && hooks.submit && SubmitChatDraft(state, hooks)) state.focus_editor = true;
+    if (is_send && can_send && SubmitChatDraft(state, hooks)) state.focus_editor = true;
     ImGui::PopID();
 }
 

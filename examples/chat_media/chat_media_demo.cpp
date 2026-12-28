@@ -11,9 +11,13 @@
 #include <imgui.h>
 #include <SFML/Graphics/RenderWindow.hpp>
 #include <SFML/System/Clock.hpp>
+#include <SFML/System/String.hpp>
 #include <SFML/Window/Event.hpp>
 
+#include <algorithm>
 #include <filesystem>
+#include <memory>
+#include <optional>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -28,20 +32,21 @@ namespace {
 ChatLabels labels(bool russian) {
     ChatLabels result;
     if (russian) {
-        result.attach = u8"\u041f\u0440\u0438\u043a\u0440\u0435\u043f\u0438\u0442\u044c \u0444\u0430\u0439\u043b";
-        result.remove = u8"\u0423\u0434\u0430\u043b\u0438\u0442\u044c";
-        result.send = u8"\u041e\u0442\u043f\u0440\u0430\u0432\u0438\u0442\u044c";
-        result.paste = u8"\u0412\u0441\u0442\u0430\u0432\u043a\u0430";
-        result.modes[0] = u8"\u0410\u0432\u0442\u043e";
-        result.modes[1] = u8"\u0422\u0435\u043a\u0441\u0442 \u0432 \u0441\u043e\u043e\u0431\u0449\u0435\u043d\u0438\u0435";
-        result.modes[2] = u8"TXT-\u0444\u0430\u0439\u043b";
-        result.errors[1] = u8"\u041d\u0435\u043f\u043e\u0434\u0434\u0435\u0440\u0436\u0438\u0432\u0430\u0435\u043c\u044b\u0439 \u0444\u0430\u0439\u043b \u0438\u043b\u0438 \u043d\u0435\u0432\u0435\u0440\u043d\u044b\u0439 UTF-8";
-        result.errors[2] = u8"\u0424\u0430\u0439\u043b \u0441\u043b\u0438\u0448\u043a\u043e\u043c \u0431\u043e\u043b\u044c\u0448\u043e\u0439";
-        result.errors[3] = u8"\u0421\u043b\u0438\u0448\u043a\u043e\u043c \u043c\u043d\u043e\u0433\u043e \u0432\u043b\u043e\u0436\u0435\u043d\u0438\u0439";
-        result.errors[4] = u8"\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u0441\u043e\u0445\u0440\u0430\u043d\u0438\u0442\u044c \u0432\u043b\u043e\u0436\u0435\u043d\u0438\u0435";
-        result.errors[5] = u8"\u0421\u043e\u043e\u0431\u0449\u0435\u043d\u0438\u0435 \u043e\u0442\u043a\u043b\u043e\u043d\u0435\u043d\u043e";
-        result.errors[6] = u8"\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043f\u0440\u043e\u0447\u0438\u0442\u0430\u0442\u044c \u0431\u0443\u0444\u0435\u0440 \u043e\u0431\u043c\u0435\u043d\u0430";
-        result.errors[7] = u8"\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043e\u0442\u043a\u0440\u044b\u0442\u044c \u0432\u044b\u0431\u043e\u0440 \u0444\u0430\u0439\u043b\u0430";
+        result.attach = u8"Прикрепить файл";
+        result.remove = u8"Удалить";
+        result.send = u8"Отправить";
+        result.paste = u8"Вставка";
+        result.modes[0] = u8"Авто";
+        result.modes[1] = u8"Текст в сообщение";
+        result.modes[2] = u8"TXT-файл";
+        result.errors[1] = u8"Неподдерживаемый файл или неверный UTF-8";
+        result.errors[2] = u8"Файл слишком большой";
+        result.errors[3] = u8"Слишком много вложений";
+        result.errors[4] = u8"Не удалось сохранить вложение";
+        result.errors[5] = u8"Сообщение отклонено";
+        result.errors[6] = u8"Не удалось прочитать буфер обмена";
+        result.errors[7] = u8"Не удалось открыть выбор файла";
+        result.errors[8] = u8"Превышен общий размер вложений";
     }
     return result;
 }
@@ -60,9 +65,22 @@ int main() {
         return 1;
     }
 
+    // Keep demo styling local to this standalone ImGui context.
+    ImGui::GetIO().IniFilename = nullptr;
+    auto& style = ImGui::GetStyle();
+    style.FrameRounding = 5.f;
+    style.PopupRounding = 8.f;
+    style.WindowPadding = {16.f, 14.f};
+    style.FramePadding = {9.f, 6.f};
+    style.ItemSpacing = {9.f, 7.f};
+    style.Colors[ImGuiCol_WindowBg] = ImVec4(.065f, .083f, .115f, 1.f);
+    style.Colors[ImGuiCol_PopupBg] = ImVec4(.09f, .115f, .155f, 1.f);
+    style.Colors[ImGuiCol_FrameBg] = ImVec4(.125f, .167f, .228f, 1.f);
+    style.Colors[ImGuiCol_TextDisabled] = ImVec4(.65f, .72f, .82f, 1.f);
+    style.Colors[ImGuiCol_Button] = ImVec4(.14f, .32f, .55f, 1.f);
     const auto path = ImGuiX::Utils::resolveExecPath("data/resources/fonts/NotoSans-Regular.ttf");
     if (!std::filesystem::is_regular_file(std::filesystem::u8path(path)) ||
-        !ImGui::GetIO().Fonts->AddFontFromFileTTF(path.c_str(), 17.0f) ||
+        !ImGui::GetIO().Fonts->AddFontFromFileTTF(path.c_str(), 17.0f, nullptr, ImGui::GetIO().Fonts->GetGlyphRangesCyrillic()) ||
         !ImGui::SFML::UpdateFontTexture()) {
         std::cerr << "Could not load the demo's Cyrillic font\n";
         ImGui::SFML::Shutdown();
@@ -84,6 +102,8 @@ int main() {
     options.resource_root = root / "resources";
     options.temp_root = root / "temp";
     options.scope = "chat-demo";
+    options.max_pending = 16;
+    options.max_decoded_bytes = 160 * 1024 * 1024;
     MediaCache cache(options);
     SfmlTextures textures;
     ImageViews views([&](const MediaFile& f) { return textures.upload(f); },
@@ -94,7 +114,7 @@ int main() {
         [&](const ChatDraft& draft, const std::vector<File>& files) {
             ChatMessage sent{
                 "local-" + std::to_string(chat.history.size() + 1),
-                russian ? u8"\u0412\u044b" : "You", draft.text, {}};
+                russian ? u8"Вы" : "You", draft.text, {}};
             for (std::size_t i = 0; i < files.size(); ++i) {
                 const auto ref = sent.id + "-" + std::to_string(i);
                 chat.receive(ref, chat.items.at(draft.attachments[i].id));
@@ -103,32 +123,68 @@ int main() {
             chat.history.push_back(std::move(sent));
             chat.history.push_back({
                 "reply-" + std::to_string(chat.history.size() + 1),
-                russian ? u8"\u041f\u043e\u0434\u0434\u0435\u0440\u0436\u043a\u0430" : "Support",
-                russian ? u8"\u0421\u043f\u0430\u0441\u0438\u0431\u043e. \u041b\u043e\u043a\u0430\u043b\u044c\u043d\u044b\u0439 demo \u043f\u0440\u0438\u043d\u044f\u043b \u0441\u043e\u043e\u0431\u0449\u0435\u043d\u0438\u0435. \u0417\u0434\u0435\u0441\u044c \u043c\u043e\u0436\u043d\u043e \u043f\u043e\u0434\u043a\u043b\u044e\u0447\u0438\u0442\u044c \u0442\u0440\u0430\u043d\u0441\u043f\u043e\u0440\u0442 Engine/API."
-                       : "Thanks. This local demo accepted the message. Replace this callback with your Engine/API transport.",
+                russian ? u8"Поддержка" : "Support",
+                russian ? u8"Спасибо. Сообщение принято в локальном демо. Файлы остались на этом компьютере."
+                       : "Message received in the local demo. Your files stayed on this computer.",
                 {}});
             return true;
         });
 
-    chat.config.labels = labels(russian);
+    // Text and attachment geometry are immutable here, except on language changes.
+    chat.hooks.layout_revision = [&](const ChatMessage&) { return std::size_t(russian); };
+    chat.config.max_files = 12;
+    chat.config.max_total_bytes = 32 * 1024 * 1024;
+    chat.state.focus_editor = true;
 #if defined(_WIN32)
     const HWND owner = reinterpret_cast<HWND>(window.getNativeHandle());
-    chat.hooks.clipboard_image = [&]() { return GetChatClipboardImageWin32(owner, chat.config); };
-    chat.hooks.pick_files = [&]() {
-        const auto paths = PickChatPathsWin32(owner);
-        for (const auto& path : paths) {
-            const auto file = ReadChatFile(path, chat.config);
-            if (!file || !chat.attach(*file)) throw std::runtime_error("Unsupported or invalid selected file");
-            if (chat.state.draft.attachments.size() >= chat.config.max_files) break;
+    std::vector<std::weak_ptr<const ChatClipboardImage>> snapshots;
+    chat.hooks.queue_clipboard_image = [&]() {
+        // Count raw DIBs separately from encoded files and decoded textures. Removed
+        // cards may still be owned by a running encoder, failed ones by Retry.
+        snapshots.erase(std::remove_if(snapshots.begin(), snapshots.end(),
+            [](const auto& ref) { return ref.expired(); }), snapshots.end());
+        std::size_t remaining = 96 * 1024 * 1024;
+        for (const auto& ref : snapshots)
+            if (auto held = ref.lock()) remaining -= held->data.size();
+        const bool full = chat.state.draft.attachments.size() >= chat.config.max_files;
+        std::optional<ChatClipboardImage> raw;
+        try {
+            raw = CopyChatClipboardWin32(owner, full ? 0 : (std::min)(remaining, std::size_t(65) * 1024 * 1024));
+        } catch (const std::length_error&) {
+            chat.state.error = full ? ChatError::TooMany : ChatError::TooLarge;
+            return true;
         }
+        if (!raw) return false;
+        chat.batch.clear();
+        // Keep a single immutable snapshot across worker dispatch and an explicit retry.
+        auto image = std::make_shared<const ChatClipboardImage>(std::move(*raw));
+        snapshots.emplace_back(image);
+        chat.queue("clipboard.png", [image, limit = chat.config.max_image_bytes] {
+            auto file = ConvertChatClipboardWin32(*image, limit);
+            if (!file) throw MediaError::Invalid;
+            return std::move(file->bytes);
+        });
+        return true;
     };
+    chat.hooks.pick_files = [&]() { chat.queueFiles(PickChatPathsWin32(owner)); };
 #else
-    chat.hooks.pick_files = []() { throw std::runtime_error("File picker demo is implemented for Windows"); };
-    chat.hooks.clipboard_image = []() -> std::optional<ChatFile> { return {}; };
+    // The disabled paperclip indicates that this demo has no native picker on other platforms.
 #endif
 
-    chat.history.push_back({"welcome", "Support", "Welcome. Try typing, pressing Ctrl+V with text or an image in the clipboard, selecting a file, and sending the message.", {}});
-    chat.history.push_back({"tips", "Support", "PNG, JPEG, TXT and LOG files are accepted. Images pasted from the Windows clipboard are converted to PNG and previewed in the chat.", {}});
+    const auto localize = [&] {
+        chat.russian = russian;
+        window.setTitle(russian ? sf::String(L"ImGuiX - Чат с поддержкой") : sf::String("ImGuiX Chat Media Preview"));
+        chat.config.labels = labels(russian);
+        chat.history[0].author = chat.history[1].author = russian ? u8"Поддержка" : "Support";
+        chat.history[0].text = russian ?
+            u8"Вставьте текст или снимок через Ctrl+V либо выберите файлы скрепкой. Поддерживаются PNG, JPEG, TXT и LOG." :
+            "Paste text or a screenshot with Ctrl+V, or use the paperclip to attach PNG, JPEG, TXT and LOG files.";
+        chat.history[1].text = russian ?
+            u8"Нажмите на вложение для просмотра. Enter добавляет строку, Ctrl+Enter отправляет сообщение." :
+            "Click an attachment to preview it. Press Enter for a new line or Ctrl+Enter to send.";
+    };
+    chat.history = {{"welcome", {}, {}, {}}, {"tips", {}, {}, {}}};
+    localize();
 
     sf::Clock delta;
     bool quit = false;
@@ -153,18 +209,21 @@ int main() {
         }
         if (ImGui::Button(language)) {
             russian = !russian;
-            chat.config.labels = labels(russian);
-            chat.history[0].author = russian ? u8"\u041f\u043e\u0434\u0434\u0435\u0440\u0436\u043a\u0430" : "Support";
-            chat.history[0].text = russian ? u8"\u0414\u043e\u0431\u0440\u043e \u043f\u043e\u0436\u0430\u043b\u043e\u0432\u0430\u0442\u044c. \u0412\u0432\u0435\u0434\u0438\u0442\u0435 \u0442\u0435\u043a\u0441\u0442, \u043d\u0430\u0436\u043c\u0438\u0442\u0435 Ctrl+V \u0441 \u0442\u0435\u043a\u0441\u0442\u043e\u043c \u0438\u043b\u0438 \u043a\u0430\u0440\u0442\u0438\u043d\u043a\u043e\u0439 \u0432 \u0431\u0443\u0444\u0435\u0440\u0435, \u0432\u044b\u0431\u0435\u0440\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0438 \u043e\u0442\u043f\u0440\u0430\u0432\u044c\u0442\u0435 \u0441\u043e\u043e\u0431\u0449\u0435\u043d\u0438\u0435." : "Welcome. Try typing, pressing Ctrl+V with text or an image in the clipboard, selecting a file, and sending the message.";
-            chat.history[1].author = russian ? u8"\u041f\u043e\u0434\u0434\u0435\u0440\u0436\u043a\u0430" : "Support";
-            chat.history[1].text = russian ? u8"\u041f\u043e\u0434\u0434\u0435\u0440\u0436\u0438\u0432\u0430\u044e\u0442\u0441\u044f PNG, JPEG, TXT \u0438 LOG. \u041a\u0430\u0440\u0442\u0438\u043d\u043a\u0430 \u0438\u0437 \u0431\u0443\u0444\u0435\u0440\u0430 Windows \u043f\u0440\u0435\u043e\u0431\u0440\u0430\u0437\u0443\u0435\u0442\u0441\u044f \u0432 PNG \u0438 \u043f\u043e\u043a\u0430\u0437\u044b\u0432\u0430\u0435\u0442\u0441\u044f \u0432 \u043f\u0435\u0440\u0435\u043f\u0438\u0441\u043a\u0435." : "PNG, JPEG, TXT and LOG files are accepted. Images pasted from the Windows clipboard are converted to PNG and previewed in the chat.";
+            localize();
         }
 #if !defined(_WIN32)
         ImGui::TextDisabled("%s", russian ? u8"Выбор файлов и вставка изображений в этом демо доступны в Windows."
             : "This demo connects image paste and the file picker on Windows.");
 #endif
+        ImGui::TextDisabled(russian ? u8"Вложения %zu / %zu   |   До %zu МиБ на сообщение"
+                                   : "Attachments %zu / %zu   |   Up to %zu MiB per message",
+                            chat.state.draft.attachments.size(), chat.config.max_files,
+                            chat.config.max_total_bytes / 1024 / 1024);
+        ImGui::TextWrapped("%s", russian ?
+            u8"Локальное демо. Уберите из снимков и журналов пароли, токены и личные данные." :
+            "Local demo. Remove passwords, tokens and personal details from screenshots and logs.");
         ImGui::Separator();
-        chat.draw("support-chat", russian ? u8"\u041f\u0440\u0435\u0434\u043f\u0440\u043e\u0441\u043c\u043e\u0442\u0440 \u0432\u043b\u043e\u0436\u0435\u043d\u0438\u044f" : "Attachment preview");
+        chat.draw("support-chat", russian ? u8"Предпросмотр вложения" : "Attachment preview");
         ImGui::End();
         window.clear();
         ImGui::SFML::Render(window);

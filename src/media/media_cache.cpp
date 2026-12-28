@@ -123,7 +123,26 @@ Bytes readFile(const fs::path& path, std::size_t limit) {
     return bytes;
 }
 
-File decode(std::string id, const std::string& ext, Bytes bytes, const MediaOptions& p) {
+// Only the worker admits new decodes. Expired references release their budget
+// without keeping off-screen images alive or touching the render thread.
+struct DecodedBudget {
+    std::vector<std::weak_ptr<const MediaFile>> live;
+
+    void require(std::size_t bytes, std::size_t available) {
+        live.erase(std::remove_if(live.begin(), live.end(), [](const auto& file) {
+            return file.expired();
+        }), live.end());
+        for (const auto& weak : live) {
+            if (const auto file = weak.lock()) {
+                check(file->rgba.size() <= available, MediaError::DecodedLimit);
+                available -= file->rgba.size();
+            }
+        }
+        check(bytes <= available, MediaError::DecodedLimit);
+    }
+};
+
+File decode(std::string id, const std::string& ext, Bytes bytes, const MediaOptions& p, DecodedBudget& budget) {
     check(!bytes.empty());
     auto file = std::make_shared<MediaFile>();
     file->id = std::move(id);
@@ -147,13 +166,17 @@ File decode(std::string id, const std::string& ext, Bytes bytes, const MediaOpti
                    std::size_t(w) <= p.max_pixels / std::size_t(h);
         };
         check(fits(), MediaError::Limit);
+        check(std::size_t(w) <= p.max_decoded_bytes / 4 / std::size_t(h), MediaError::DecodedLimit);
+        const auto size = std::size_t(w) * h * 4;
+        budget.require(size, p.max_decoded_bytes);
         std::unique_ptr<stbi_uc, decltype(&stbi_image_free)> pixels(
             stbi_load_from_memory(bytes.data(), length, &w, &h, &n, 4), &stbi_image_free);
-        check(bool(pixels) && fits());
+        check(bool(pixels) && fits() && std::size_t(w) <= size / 4 / std::size_t(h));
         file->rgba.assign(pixels.get(), pixels.get() + std::size_t(w) * h * 4);
         file->kind = is_png ? MediaKind::Png : MediaKind::Jpeg;
         file->width = w;
         file->height = h;
+        budget.live.emplace_back(file);
     }
     file->bytes = std::move(bytes);
     return file;
@@ -176,6 +199,7 @@ struct MediaCache::Impl {
     std::deque<Job> jobs;
     std::unordered_map<std::string,std::weak_ptr<const Ticket>> flights;
     // Accessed only by the worker.
+    DecodedBudget budget;
     std::unordered_map<std::string,std::weak_ptr<const MediaFile>> live;
     std::thread worker;
 
@@ -306,7 +330,7 @@ struct MediaCache::Impl {
         const auto ext = id.substr(64);
         try {
             auto bytes = readFile(path, isText(ext) ? policy.max_text_bytes : policy.max_image_bytes);
-            auto decoded = decode(id, ext, std::move(bytes), policy);
+            auto decoded = decode(id, ext, std::move(bytes), policy, budget);
             fs::last_write_time(path, Clock::now());
             remember(decoded);
             return decoded;
@@ -387,7 +411,7 @@ Request MediaCache::resource(std::string document, std::string href) {
         auto ext = suffix(href);
         check(!isText(ext));
         auto file = decode("resource:" + hashOf(path.generic_u8string()), ext,
-                           readFile(path, p.max_image_bytes), p);
+                           readFile(path, p.max_image_bytes), p, impl->budget);
         return Result{MediaError::None, file, 0};
     }, std::move(key));
 }
@@ -408,30 +432,51 @@ Request MediaCache::remote(std::string url, std::string versioned_id) {
             throw impl->stopping ? MediaError::Cancelled : MediaError::Transport;
         }
         check(!impl->stopping, MediaError::Cancelled);
-        auto file = decode(id, ".img", std::move(bytes), impl->policy);
+        auto file = decode(id, ".img", std::move(bytes), impl->policy, impl->budget);
         impl->persist(file);
         return Result{MediaError::None, file, 0};
     }, id);
 }
 
 Request MediaCache::stage(std::string name, Bytes bytes) {
+    const auto& policy = m_impl->policy;
+    if (bytes.size() > (std::max)(policy.max_image_bytes, policy.max_text_bytes))
+        return Impl::completed({MediaError::Limit, {}, 0});
+    return stageFrom(std::move(name), [bytes = std::move(bytes)]() mutable { return std::move(bytes); });
+}
+
+Request MediaCache::stageFrom(
+        std::string name,
+        std::function<Bytes()> read,
+        std::shared_ptr<const std::atomic_bool> cancelled
+) {
     auto* impl = m_impl.get();
-    if (name.empty() || name.size() > 255 || name.find_first_of("\\/:") != std::string::npos ||
+    if (!read || name.empty() || name.size() > 255 || name.find_first_of("\\/:") != std::string::npos ||
         name.find('\0') != std::string::npos)
         return Impl::completed({MediaError::Denied, {}, 0});
-    if (bytes.size() > std::max(impl->policy.max_image_bytes, impl->policy.max_text_bytes))
-        return Impl::completed({MediaError::Limit, {}, 0});
-    return impl->post([impl, name = std::move(name), bytes = std::move(bytes)]() mutable {
+    return impl->post([impl, name = std::move(name), read = std::move(read), cancelled = std::move(cancelled)] {
+        const auto check_active = [&] {
+            check(!impl->stopping && (!cancelled || !cancelled->load()), MediaError::Cancelled);
+        };
+        check_active();
         const auto ext = suffix(name);
         const auto tag = isText(ext) ? ext : ".img";
+        auto bytes = read();
+        check_active();
         check(!bytes.empty());
+        const auto& p = impl->policy;
+        check(bytes.size() <= (isText(ext) ? p.max_text_bytes : p.max_image_bytes), MediaError::Limit);
         const auto id = hashOf("stage/" + tag + "/" +
                 std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size())) + tag;
-        auto file = decode(id, ext, std::move(bytes), impl->policy);
+        // An identical live image needs no additional RGBA reservation. Still validate
+        // the new card's declared format, including on hits shared by .jpg and .png.
         if (auto hit = impl->load(id)) {
-            if (hit->bytes == file->bytes) return Result{MediaError::None, hit, 0};
-            throw MediaError::Invalid;
+            check(hit->bytes == bytes && (isText(ext) || ((ext == ".png") == (hit->kind == MediaKind::Png))));
+            check_active();
+            return Result{MediaError::None, hit, 0};
         }
+        auto file = decode(id, ext, std::move(bytes), p, impl->budget);
+        check_active();
         impl->persist(file);
         return Result{MediaError::None, file, 0};
     });

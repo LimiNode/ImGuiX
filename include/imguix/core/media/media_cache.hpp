@@ -30,12 +30,14 @@ struct MediaOptions {
     std::size_t max_pixels = 12 * 1024 * 1024;
     unsigned max_side = 8192;
     std::size_t max_pending = 12;
+    /// Sum of live, decoded RGBA payloads. Encoder scratch and GPU memory are separate.
+    std::size_t max_decoded_bytes = 256 * 1024 * 1024;
 };
 
 /// \brief Worker callback for approved URLs. The transport must enforce size while reading.
 using Fetch = std::function<Bytes(const std::string&, std::size_t, const std::atomic_bool&)>;
 
-enum class MediaError { None, Denied, Invalid, Limit, Missing, Storage, Transport, Busy, Cancelled };
+enum class MediaError { None, Denied, Invalid, Limit, Missing, Storage, Transport, Busy, Cancelled, DecodedLimit };
 enum class MediaKind { Png, Jpeg, Text, Log };
 
 /// \brief Immutable, scoped object. Keep a handle while previewing or sending.
@@ -86,6 +88,17 @@ public:
     Request remote(std::string url, std::string versioned_id = {});
     /// \brief Attach a clipboard or file payload. The display name never becomes a path.
     Request stage(std::string display_name, Bytes bytes);
+    /// \brief Prepare a local payload on the same bounded worker as stage().
+    /// \param display_name UTF-8 basename used only to validate the payload type.
+    /// \param read Own the source until completion. Throw MediaError for a specific failure.
+    /// \param cancelled Optional per-import flag, checked between preparation and storage steps.
+    /// \return A unique request. A cancelled operation may have already populated the cache.
+    /// \note Never capture a UI object by reference. A running read must return before shutdown.
+    Request stageFrom(
+            std::string display_name,
+            std::function<Bytes()> read,
+            std::shared_ptr<const std::atomic_bool> cancelled = {}
+    );
     /// \brief Reopen a temporary object from this scope by its opaque ID.
     Request reopen(std::string id);
     /// \brief Change maximum idle time. Zero disables persistence and expires unpinned entries on sweep.

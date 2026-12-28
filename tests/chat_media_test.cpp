@@ -193,6 +193,11 @@ void checkEditor() {
     ui.key(ImGuiKey_V, true);
     CHECK(ui.stored.size() == 2);
     ui.has_image = true;
+    int deferred = 0;
+    ui.hooks.queue_clipboard_image = [&] { ++deferred; return true; };
+    ui.key(ImGuiKey_V, true);
+    CHECK(deferred == 1 && ui.reads == 4 && ui.image_reads == 4 && ui.stored.size() == 2);
+    ui.hooks.queue_clipboard_image = {};
     ui.key(ImGuiKey_V, true);
     CHECK(ui.stored.size() == 3 && ui.stored.back().name == "clip.png");
     CHECK(ui.reads == 4 && ui.image_reads == 5);

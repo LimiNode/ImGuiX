@@ -14,9 +14,8 @@ using namespace ImGuiX;
 using namespace ImGuiX::Widgets;
 using namespace ImGuiX::Media;
 
-int main(int argc, char** argv) {
+int measure(std::size_t capacity, std::unordered_set<int>& drawn) {
     constexpr int count = 40;
-    const auto capacity = argc > 1 ? std::stoi(argv[1]) : 32;
     const auto root = fs::temp_directory_path() / ("ix259-markdown-" + std::to_string(std::random_device{}()));
     if (!fs::create_directory(root)) return 1;
     struct Cleanup {
@@ -59,10 +58,14 @@ int main(int argc, char** argv) {
             bodies.emplace_back(std::make_unique<Example::MessageBody>(views, Example::MessageImages{{"img",file}}));
             chat.history.push_back({std::to_string(i), "Support", "![preview](attachment:img)", {}});
         }
+        if (capacity == 32) {
+            // Fixed messages with fully loaded images have stable heights.
+            chat.hooks.layout_revision = [](const ChatMessage&) { return std::size_t{1}; };
+        }
         chat.hooks.render_text = [&](const ChatMessage& msg) {
             ++calls;
             bodies.at(std::stoi(msg.id))->draw(msg);
-            if (msg.id == "39") {
+            if (msg.id == "0" || msg.id == "39") {
                 scroll = ImGui::GetScrollY();
                 limit = ImGui::GetScrollMaxY();
                 ImGui::SetScrollY(limit);
@@ -77,7 +80,7 @@ int main(int argc, char** argv) {
             chat.draw("review");
             ImGui::End();
             ImGui::Render();
-            std::unordered_set<int> drawn;
+            drawn.clear();
             for (const auto* list : ImGui::GetDrawData()->CmdLists) {
                 for (const auto& cmd : list->CmdBuffer) {
                     const auto tex = static_cast<int>(cmd.GetTexID());
@@ -93,6 +96,15 @@ int main(int argc, char** argv) {
                   << " releases=" << releases << " drawn=" << visible << " last_image=" << saw_last << '\n';
     }
     ImGui::DestroyContext();
-    if (limit < 100 || scroll < limit - 1) return 4;
+    if (limit < 100 || scroll < limit - 1 || (capacity == 32 && calls >= count / 2)) return 4;
     return saw_last ? 0 : 5;
+}
+
+int main() {
+    std::unordered_set<int> small, control;
+    if (measure(32, small) || measure(64, control)) return 1;
+    if (control.empty() || small != control) {
+        std::cerr << "Different visible images with 32 and 64 texture slots\n";
+        return 2;
+    }
 }
