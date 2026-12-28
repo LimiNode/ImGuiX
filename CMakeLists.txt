@@ -366,6 +366,15 @@ else()
             $<BUILD_INTERFACE:${CMAKE_CURRENT_LIST_DIR}/include>
             $<INSTALL_INTERFACE:include>
     )
+    if(DEFINED IMGUI_DIR AND NOT IMGUI_DIR STREQUAL "")
+        set(_IMGUI_DIR_COMPILED "${IMGUI_DIR}")
+    else()
+        set(_IMGUI_DIR_COMPILED "${PROJECT_SOURCE_DIR}/libs/imgui")
+    endif()
+    target_include_directories(imguix PUBLIC
+        $<BUILD_INTERFACE:${_IMGUI_DIR_COMPILED}/misc/cpp>
+        $<INSTALL_INTERFACE:include>
+    )
 
     if(WIN32 AND IMGUIX_BUILD_SHARED)
         set_target_properties(imguix PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
