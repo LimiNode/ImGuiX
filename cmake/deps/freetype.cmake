@@ -40,8 +40,8 @@ function(imguix_use_or_find_freetype out_target)
   endif()
 
   # 3) Submodule
-  if(EXISTS "${CMAKE_SOURCE_DIR}/libs/freetype/CMakeLists.txt")
-    add_subdirectory("${CMAKE_SOURCE_DIR}/libs/freetype"
+  if(EXISTS "${PROJECT_SOURCE_DIR}/libs/freetype/CMakeLists.txt")
+    add_subdirectory("${PROJECT_SOURCE_DIR}/libs/freetype"
                      "${CMAKE_BINARY_DIR}/libs/freetype" EXCLUDE_FROM_ALL)
     # Official Freetype targets
     if(TARGET Freetype::Freetype)

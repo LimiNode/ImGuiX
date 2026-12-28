@@ -30,8 +30,8 @@ function(imguix_use_or_fetch_nlohmann_json out_target)
   endif()
 
   # 2) Submodule
-  if(EXISTS "${CMAKE_SOURCE_DIR}/libs/json/CMakeLists.txt")
-    add_subdirectory("${CMAKE_SOURCE_DIR}/libs/json"
+  if(EXISTS "${PROJECT_SOURCE_DIR}/libs/json/CMakeLists.txt")
+    add_subdirectory("${PROJECT_SOURCE_DIR}/libs/json"
                      "${CMAKE_BINARY_DIR}/libs/json" EXCLUDE_FROM_ALL)
   else()
     # 3) Optional FetchContent (uncomment to enable network fetch)
