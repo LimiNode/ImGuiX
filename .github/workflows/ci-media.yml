@@ -1,0 +1,135 @@
+name: Chat and media
+
+on:
+  pull_request:
+    branches: [main, stable, feat/chat-media]
+  push:
+    branches: [main, stable]
+
+permissions:
+  contents: read
+
+jobs:
+  media:
+    name: UI headers ${{ matrix.headers }} / Media ${{ matrix.media }} / Markdown ${{ matrix.markdown }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        headers: ['ON', 'OFF']
+        media: ['ON', 'OFF']
+        markdown: ['ON', 'OFF']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - name: Install SFML development dependencies
+        if: matrix.headers == 'OFF'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libx11-dev libxrandr-dev libxcursor-dev libxi-dev libxinerama-dev libxext-dev libgl1-mesa-dev libudev-dev libdrm-dev
+      - name: Configure
+        run: |
+          cmake -S . -B build -C tests/media_sdk/profile.cmake \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DIMGUIX_HEADER_ONLY=${{ matrix.headers }} \
+            -DIMGUIX_USE_SFML_BACKEND=${{ matrix.headers == 'ON' && 'OFF' || 'ON' }} \
+            -DIMGUIX_IMGUI_FREETYPE=${{ matrix.headers == 'ON' && 'OFF' || 'ON' }} \
+            -DIMGUIX_ENABLE_MEDIA=${{ matrix.media }} \
+            -DIMGUIX_USE_IMGUI_MD=${{ matrix.markdown }}
+      - name: Build and verify registered tests
+        run: |
+          set -euo pipefail
+          cmake --build build --parallel 2 --target imguix_media_checks
+          ctest --test-dir build -N -L '^imguix_media$' --show-only=json-v1 > build/media-tests.json
+          python3 tests/media_sdk/manifest.py build/media-tests.json ${{ matrix.media }} ${{ matrix.markdown }}
+          ctest --test-dir build --output-on-failure --no-tests=error -L '^imguix_media$'
+      - name: Install and relocate the SDK for a two-source client
+        if: matrix.media == 'ON' && matrix.markdown == 'ON'
+        run: |
+          cmake --install build --prefix "$PWD/stage"
+          cmake -E rename stage sdk
+          cmake -S tests/media_sdk/consumer -B client -DCMAKE_PREFIX_PATH="$PWD/sdk" \
+            -DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF
+          cmake --build client --parallel 2
+          ctest --test-dir client --output-on-failure --no-tests=error
+
+  parent:
+    name: Installed Media with parent hmac ${{ matrix.hmac }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        hmac: ['ON', 'OFF']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - name: Build parent, install, relocate and run isolated client
+        run: |
+          cmake -S tests/media_sdk/parent -B build -C tests/media_sdk/profile.cmake \
+            -DCMAKE_BUILD_TYPE=Release -DIX_SOURCE="$PWD" -DPARENT_HMAC=${{ matrix.hmac }} \
+            -DIMGUIX_BUILD_TESTS=OFF -DIMGUIX_ENABLE_MEDIA=ON -DIMGUIX_USE_IMGUI_MD=OFF
+          cmake --build build --parallel 2
+          cmake --install build --prefix "$PWD/stage"
+          cmake -E rename stage sdk
+          cmake -S tests/media_sdk/consumer -B client -DCMAKE_PREFIX_PATH="$PWD/sdk" \
+            -DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF
+          cmake --build client --parallel 2
+          ctest --test-dir client --output-on-failure --no-tests=error
+
+  demo:
+    name: MinGW SFML chat demo
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-make
+      - name: Compile desktop demo with media and FreeType
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          cmake -S . -B build-mingw -C tests/media_sdk/profile.cmake -G "MinGW Makefiles" \
+            -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=Release \
+            -DIMGUIX_BUILD_EXAMPLES=ON -DIMGUIX_BUILD_TESTS=OFF -DIMGUIX_IMGUI_FREETYPE=ON \
+            -DIMGUIX_USE_SFML_BACKEND=ON -DIMGUIX_ENABLE_MEDIA=ON -DIMGUIX_USE_IMGUI_MD=ON
+          cmake --build build-mingw --target chat_media_demo --parallel 2
+          test -f build-mingw/examples/chat_media_demo.exe
+          test -f build-mingw/examples/data/resources/fonts/NotoSans-Regular.ttf
+
+  kurlyk:
+    name: Optional Kurlyk 1.2.1 / loopback HTTPS
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: actions/checkout@v4
+        with:
+          repository: LimiNode/kurlyk
+          ref: 8998ca6f167f7bfc6e34742149cbeafc2900eb7c
+          path: kurlyk
+          persist-credentials: false
+      - name: Test async and manually pumped downloads
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y libcurl4-openssl-dev openssl pkg-config
+          cmake -S . -B build -C tests/media_sdk/profile.cmake \
+            -DCMAKE_BUILD_TYPE=Release -DIMGUIX_BUILD_TESTS=OFF \
+            -DIMGUIX_ENABLE_MEDIA=ON -DIMGUIX_USE_IMGUI_MD=OFF
+          cmake --build build --parallel 2 --target imguix_media
+          g++ -std=c++17 -pthread -Iinclude -Ikurlyk/include \
+            -DKURLYK_HTTP_SUPPORT=1 -DKURLYK_WEBSOCKET_SUPPORT=0 \
+            -DKURLYK_AUTH_SUPPORT=0 -DKURLYK_OAUTH_SUPPORT=0 -DKURLYK_AUTO_INIT=0 \
+            tests/kurlyk/loopback.cpp build/libimguix_media.a $(pkg-config --cflags --libs libcurl) -o build/loopback
+          python3 tests/kurlyk/local_https.py build/loopback async
+          python3 tests/kurlyk/local_https.py build/loopback manual

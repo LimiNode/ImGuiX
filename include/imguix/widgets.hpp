@@ -50,6 +50,8 @@
 #include <imguix/widgets/time/time_picker.hpp>
 #include <imguix/widgets/time/expiry_picker.hpp>
 
+#include <imguix/widgets/chat/chat.hpp>
+
 #ifdef IMGUIX_ENABLE_IMPLOT
 #   include <imguix/widgets/plot/DualMetricBarsPlot.hpp>
 #   include <imguix/widgets/plot/DualMetricBarsSet.hpp>

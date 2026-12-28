@@ -53,7 +53,7 @@ jobs:
           CC:  gcc
           CXX: g++
         run: |
-          set -e
+          set -eo pipefail
           mkdir -p build
           cmake -S . -B build -G "Ninja" \
             -DCMAKE_BUILD_TYPE=Release \
@@ -77,13 +77,13 @@ jobs:
 
       - name: Build
         run: |
-          set -e
+          set -eo pipefail
           cmake --build build --config Release --parallel \
           2>&1 | tee build/build.log
 
       - name: Install (SDK)
         run: |
-          set -e
+          set -eo pipefail
           cmake --build build --config Release --target install \
           2>&1 | tee build/install.log
 

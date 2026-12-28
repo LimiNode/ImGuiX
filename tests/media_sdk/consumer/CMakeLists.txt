@@ -1,0 +1,12 @@
+cmake_minimum_required(VERSION 3.18)
+project(ImGuiXMediaConsumer LANGUAGES CXX)
+find_package(ImGuiX CONFIG REQUIRED)
+if(NOT TARGET fmt::fmt)
+    find_package(fmt CONFIG REQUIRED)
+endif()
+add_executable(consumer main.cpp other.cpp)
+target_compile_features(consumer PRIVATE cxx_std_17)
+target_link_libraries(consumer PRIVATE ImGuiX::imguix ImGuiX::media fmt::fmt nlohmann_json::nlohmann_json)
+
+enable_testing()
+add_test(NAME installed_media_consumer COMMAND consumer)
