@@ -819,7 +819,7 @@ if(IMGUIX_BUILD_EXAMPLES)
         target_include_directories(chat_media_demo PRIVATE
             "${CMAKE_CURRENT_LIST_DIR}/include"
             "${_IMGUI_DIR}/misc/cpp"
-            "${IMGUI_SFML_DIR}"
+            "${PROJECT_SOURCE_DIR}/libs/imgui-sfml"
             "${PROJECT_SOURCE_DIR}/libs/hmac-cpp"
             "${PROJECT_SOURCE_DIR}/libs/SFML/extlibs/headers/stb_image"
             "${PROJECT_SOURCE_DIR}/libs/SFML/extlibs/headers/glad/include"
