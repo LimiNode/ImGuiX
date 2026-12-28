@@ -825,7 +825,7 @@ if(IMGUIX_BUILD_EXAMPLES)
             "${PROJECT_SOURCE_DIR}/libs/SFML/extlibs/headers/glad/include"
         )
         target_link_libraries(chat_media_demo PRIVATE
-            ${IMGUI_LIB} ${BACKEND_LIBS} fmt::fmt nlohmann_json::nlohmann_json
+            ${IMGUI_SFML_TARGET} ${BACKEND_LIBS} fmt::fmt nlohmann_json::nlohmann_json
         )
         target_link_libraries(chat_media_demo PRIVATE ImGuiX::media)
         if(WIN32)
