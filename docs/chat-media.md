@@ -149,3 +149,34 @@ relocates the package before linking and running a two-source application.
 It also tests a parent with and without a private hmac target. The CI demo
 step verifies the executable and font. Native dialogs, clipboard integration
 and graphics still require desktop checks.
+
+## Optional Kurlyk transport
+
+Include `<imguix/extensions/media/kurlyk_fetch.hpp>` in the host that supplies
+Kurlyk 1.2.1 with HTTP support and its libcurl dependencies. Provide consistent
+Kurlyk definitions across translation units, including `KURLYK_AUTO_INIT=0`
+for explicit lifecycle management. The core library has no Kurlyk dependency.
+
+```cpp
+kurlyk::init(true);
+{
+    ImGuiX::Media::MediaCache cache(options, ImGuiX::Media::KurlykFetch());
+    auto image = cache.remote(approved_url, immutable_version);
+    // Keep the cache alive while the UI polls the request.
+}
+kurlyk::deinit();
+```
+
+The cache validates HTTPS origins before the callback runs on its worker.
+The adapter preserves the query, verifies TLS, disables redirects, allows one
+attempt and limits bytes during transfer. Supply a trusted CA bundle for a
+private origin. Direct connections are opt-in. Timeouts are 4 seconds for
+connection and 15 for transfer with a 16-second wait deadline. Destruction
+cancels the dedicated request group. Cancellation acknowledgement requires
+a responsive processor. In manual mode use `kurlyk::init(false)` and keep a
+separate pump calling `kurlyk::process()`. Keep it alive until all caches are
+destroyed. The adapter rejects calls from network callbacks and after shutdown.
+
+[Loopback tests](../tests/kurlyk/) run both modes in separate processes with
+an ephemeral certificate. The adapter only downloads images. The host owns
+chat transport, uploads, authentication and delivery status.

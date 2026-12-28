@@ -104,3 +104,32 @@ jobs:
           cmake --build build-mingw --target chat_media_demo --parallel 2
           test -f build-mingw/examples/chat_media_demo.exe
           test -f build-mingw/examples/data/resources/fonts/NotoSans-Regular.ttf
+
+  kurlyk:
+    name: Optional Kurlyk 1.2.1 / loopback HTTPS
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: actions/checkout@v4
+        with:
+          repository: LimiNode/kurlyk
+          ref: 8998ca6f167f7bfc6e34742149cbeafc2900eb7c
+          path: kurlyk
+          persist-credentials: false
+      - name: Test async and manually pumped downloads
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y libcurl4-openssl-dev openssl pkg-config
+          cmake -S . -B build -C tests/media_sdk/profile.cmake \
+            -DCMAKE_BUILD_TYPE=Release -DIMGUIX_BUILD_TESTS=OFF \
+            -DIMGUIX_ENABLE_MEDIA=ON -DIMGUIX_USE_IMGUI_MD=OFF
+          cmake --build build --parallel 2 --target imguix_media
+          g++ -std=c++17 -pthread -Iinclude -Ikurlyk/include \
+            -DKURLYK_HTTP_SUPPORT=1 -DKURLYK_WEBSOCKET_SUPPORT=0 \
+            -DKURLYK_AUTH_SUPPORT=0 -DKURLYK_OAUTH_SUPPORT=0 -DKURLYK_AUTO_INIT=0 \
+            tests/kurlyk/loopback.cpp build/libimguix_media.a $(pkg-config --cflags --libs libcurl) -o build/loopback
+          python3 tests/kurlyk/local_https.py build/loopback async
+          python3 tests/kurlyk/local_https.py build/loopback manual
