@@ -32,6 +32,20 @@ protected:
             return false;
         }
         const auto file = request->get().file;
+        if (file && file->width > 0 && file->height > 0) {
+            // Mirror imgui_md::SPAN_IMG sizing before touching the texture pool.
+            const auto& style = ImGui::GetStyle();
+            const float available = ImGui::GetContentRegionAvail().x;
+            const float width = (std::min)(file->width * style.FontScaleMain, available);
+            if (width <= 0.0f) return false;
+            const float height = width * (float(file->height) / float(file->width));
+            const float border = 2.0f * style.ImageBorderSize;
+            const ImVec2 bounds{width + border, height + border};
+            if (!ImGui::IsRectVisible(bounds)) {
+                ImGui::Dummy(bounds);
+                return false;
+            }
+        }
         const auto texture = m_views.texture(file);
         if (texture == ImTextureID_Invalid) {
             ImGui::TextDisabled("[x]");

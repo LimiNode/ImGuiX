@@ -1,4 +1,6 @@
-﻿#include <deque>
+﻿#include <imguix/config/build.hpp>
+
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -14,7 +16,7 @@
 
 namespace ImGuiX::I18N {
 
-    inline LangStore::LangStore(std::string base_dir, std::string default_lang)
+    IMGUIX_IMPL_INLINE LangStore::LangStore(std::string base_dir, std::string default_lang)
         : m_base_dir(std::move(base_dir)),
           m_default_lang(std::move(default_lang)),
           m_current_lang(m_default_lang),
@@ -27,7 +29,7 @@ namespace ImGuiX::I18N {
         try_load_plural_rules_from_default_location();
     }
 
-    inline LangStore::LangStore(LangStore&& other)
+    IMGUIX_IMPL_INLINE LangStore::LangStore(LangStore&& other)
         : m_key_pool(std::move(other.m_key_pool)),
           m_base_dir(std::move(other.m_base_dir)),
           m_default_lang(std::move(other.m_default_lang)),
@@ -65,7 +67,7 @@ namespace ImGuiX::I18N {
         }
     }
 
-    inline LangStore& LangStore::operator=(LangStore&& other) {
+    IMGUIX_IMPL_INLINE LangStore& LangStore::operator=(LangStore&& other) {
         if (this == &other) {
             return *this;
         }
@@ -105,7 +107,7 @@ namespace ImGuiX::I18N {
         return *this;
     }
 
-    inline void LangStore::set_base_dir(std::string base_dir, std::string default_lang) {
+    IMGUIX_IMPL_INLINE void LangStore::set_base_dir(std::string base_dir, std::string default_lang) {
         const std::string previous_default_lang = m_default_lang;
         const std::string previous_current_lang = m_current_lang;
         const bool was_using_default = previous_current_lang.empty() ||
@@ -147,7 +149,7 @@ namespace ImGuiX::I18N {
         }
     }
 
-    inline void LangStore::set_language(std::string lang) {
+    IMGUIX_IMPL_INLINE void LangStore::set_language(std::string lang) {
         if (lang == m_current_lang) return;
         m_current_lang = std::move(lang);
 
@@ -168,17 +170,17 @@ namespace ImGuiX::I18N {
         m_md_cache.clear();
     }
 
-    inline bool LangStore::load_plural_rules_from_file(const std::string& path) {
+    IMGUIX_IMPL_INLINE bool LangStore::load_plural_rules_from_file(const std::string& path) {
         return m_plural_rules ? m_plural_rules->load_from_file(path) : false;
     }
 
-    inline const std::string& LangStore::text(std::string_view key) const {
+    IMGUIX_IMPL_INLINE const std::string& LangStore::text(std::string_view key) const {
         if (const auto* s = find_in(*m_current_map, key)) return *s;
         if (const auto* s = find_in(m_en_map, key))       return *s;
         return missing_string();
     }
 
-    inline const char* LangStore::label(std::string_view key) const {
+    IMGUIX_IMPL_INLINE const char* LangStore::label(std::string_view key) const {
         if (auto it = m_label_cache.find(key); it != m_label_cache.end())
             return it->second.c_str();
 
@@ -193,11 +195,11 @@ namespace ImGuiX::I18N {
         return ins->second.c_str();
     }
 
-    inline std::string LangStore::doc(std::string_view doc_key) const {
+    IMGUIX_IMPL_INLINE std::string LangStore::doc(std::string_view doc_key) const {
         return doc_with_origin(doc_key).text;
     }
 
-    inline LangStore::MarkdownDocument LangStore::doc_with_origin(std::string_view doc_key) const {
+    IMGUIX_IMPL_INLINE LangStore::MarkdownDocument LangStore::doc_with_origin(std::string_view doc_key) const {
         const auto resolve = [&](const std::string& lang) -> MarkdownDocument {
             auto text = load_md_cached(lang, doc_key);
             if (text.empty()) return {};
@@ -209,13 +211,13 @@ namespace ImGuiX::I18N {
         return result;
     }
 
-    inline std::string LangStore::plural_suffix(long long n) const {
+    IMGUIX_IMPL_INLINE std::string LangStore::plural_suffix(long long n) const {
         // PluralRules::category() already has built-ins for "en" and "ru".
         return m_plural_rules ? m_plural_rules->category(m_current_lang, n)
                               : default_plural_suffix(m_current_lang, n);
     }
 
-    inline const std::string& LangStore::text_plural(std::string_view base_key, long long n) const {
+    IMGUIX_IMPL_INLINE const std::string& LangStore::text_plural(std::string_view base_key, long long n) const {
         const std::string suf = plural_suffix(n);
         if (const auto* s = find_in(*m_current_map, join_dotted(base_key, suf))) return *s;
         if (const auto* s = find_in(m_en_map,      join_dotted(base_key, suf)))   return *s;
@@ -224,7 +226,7 @@ namespace ImGuiX::I18N {
         return missing_string();
     }
 
-    inline std::string LangStore::default_i18n_base_dir() {
+    IMGUIX_IMPL_INLINE std::string LangStore::default_i18n_base_dir() {
 #if IMGUIX_RESOLVE_PATHS_REL_TO_EXE
         return ImGuiX::Utils::resolveExecPath(IMGUIX_I18N_DIR);
 #else
@@ -232,7 +234,7 @@ namespace ImGuiX::I18N {
 #endif
     }
 
-    inline LangStore::StrMap LangStore::load_language_map(const std::string& lang) const {
+    IMGUIX_IMPL_INLINE LangStore::StrMap LangStore::load_language_map(const std::string& lang) const {
         StrMap out;
         const fs::path dir = fs::path(m_base_dir) / lang;
         std::error_code ec;
@@ -264,7 +266,7 @@ namespace ImGuiX::I18N {
         return out;
     }
 
-    inline void LangStore::merge_object_for_lang(
+    IMGUIX_IMPL_INLINE void LangStore::merge_object_for_lang(
             const nlohmann::json& obj,
             const std::string& lang,
             StrMap& out,
@@ -303,7 +305,7 @@ namespace ImGuiX::I18N {
         }
     }
 
-    inline std::string LangStore::get_string_or_join_array(const nlohmann::json& j) {
+    IMGUIX_IMPL_INLINE std::string LangStore::get_string_or_join_array(const nlohmann::json& j) {
         if (j.is_string()) return j.get<std::string>();
         if (j.is_array()) {
             std::string s;
@@ -315,14 +317,14 @@ namespace ImGuiX::I18N {
         return {};
     }
 
-    inline std::string LangStore::read_file(const std::string& path) {
+    IMGUIX_IMPL_INLINE std::string LangStore::read_file(const std::string& path) {
         std::ifstream ifs(path, std::ios::binary);
         if (!ifs) return {};
         std::ostringstream oss; oss << ifs.rdbuf();
         return oss.str();
     }
 
-    inline std::string LangStore::load_md_cached(const std::string& lang, std::string_view doc_key) const {
+    IMGUIX_IMPL_INLINE std::string LangStore::load_md_cached(const std::string& lang, std::string_view doc_key) const {
         auto& by_key = m_md_cache[lang]; // creates empty sub-table on first access
         if (auto it = by_key.find(doc_key); it != by_key.end())
             return it->second;
@@ -335,7 +337,7 @@ namespace ImGuiX::I18N {
         return s;
     }
 
-    inline std::string LangStore::default_plural_suffix(const std::string& lang, long long n) {
+    IMGUIX_IMPL_INLINE std::string LangStore::default_plural_suffix(const std::string& lang, long long n) {
         // Minimal fallback; PluralRules has richer built-ins.
         if (lang == u8"ru") {
             long long n10 = n % 10;
@@ -348,7 +350,7 @@ namespace ImGuiX::I18N {
         return (n == 1) ? u8"one" : u8"other";
     }
 
-    inline void LangStore::try_load_plural_rules_from_default_location() {
+    IMGUIX_IMPL_INLINE void LangStore::try_load_plural_rules_from_default_location() {
         std::error_code ec;
         const fs::path path = fs::u8path(m_base_dir) / IMGUIX_I18N_PLURALS_FILENAME;
         if (fs::exists(path, ec) && m_plural_rules) {

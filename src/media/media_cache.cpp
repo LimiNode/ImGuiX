@@ -444,7 +444,7 @@ Request MediaCache::reopen(std::string id) {
         auto file = impl->load(id);
         check(bool(file), MediaError::Missing);
         return Result{MediaError::None, file, 0};
-    }, id);
+    }, "reopen:" + id);
 }
 
 Request MediaCache::sweep() {

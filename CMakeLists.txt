@@ -480,7 +480,7 @@ endif()
 if(IMGUIX_BUILD_TESTS)
     enable_testing()
     file(GLOB TESTS CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/tests/*.cpp")
-    set(_IMGUIX_MEDIA_TESTS chat_dib_test chat_media_test chat_frame_test media_cache_test media_origin_test)
+    set(_IMGUIX_MEDIA_TESTS chat_dib_test chat_frame_test media_cache_test media_cache_queue_test markdown_history_test)
     set(_IMGUIX_MARKDOWN_TESTS media_cache_test)
     list(REMOVE_ITEM TESTS
         "${PROJECT_SOURCE_DIR}/tests/test_layout_primitives_multi_tu_support.cpp")
@@ -499,6 +499,10 @@ if(IMGUIX_BUILD_TESTS)
 
     foreach(TEST_FILE ${TESTS})
         get_filename_component(TEST_NAME "${TEST_FILE}" NAME_WE)
+        if(NOT IMGUIX_ENABLE_MEDIA AND TEST_NAME IN_LIST _IMGUIX_MEDIA_TESTS)
+            message(STATUS "Skipping ${TEST_NAME}: media support is disabled")
+            continue()
+        endif()
         if(TEST_NAME IN_LIST _IMGUIX_MARKDOWN_TESTS AND NOT IMGUIX_USE_IMGUI_MD)
             message(STATUS "Skipping ${TEST_NAME}: Markdown support is disabled")
             continue()
@@ -929,7 +933,10 @@ if(IMGUIX_SDK_BUNDLE_DEPS)
     # Dear ImGui's static target carries a private FreeType dependency when
     # IMGUIX_IMGUI_FREETYPE is enabled. Export that dependency with the SDK so
     # an installed package remains self-contained for static consumers.
-    if(TARGET freetype)
+    if(IMGUIX_USE_SFML_BACKEND AND TARGET sfml-graphics AND TARGET freetype AND NOT SFML_USE_SYSTEM_DEPS)
+        # Bundled SFML already installs its own FreeType export.
+        message(STATUS "SDK: keeping the FreeType export owned by bundled SFML")
+    elseif(TARGET freetype)
         imguix_install_target_with_headers(freetype)
         if(EXISTS "${PROJECT_SOURCE_DIR}/libs/freetype/include/freetype2")
             install(DIRECTORY "${PROJECT_SOURCE_DIR}/libs/freetype/include/freetype2"
