@@ -92,6 +92,8 @@ private:
             m_state.error = ChatError::InvalidFile;
             return nullptr;
         }
+        if (m_state.paste == ChatPaste::Auto && m_hooks.paste_attachment_link &&
+                m_hooks.paste_attachment_link(std::string(text))) return nullptr;
         const bool is_short = count <= m_config.inline_characters && lines <= m_config.inline_lines;
         if (m_state.paste == ChatPaste::Inline || (m_state.paste == ChatPaste::Auto && is_short)) {
             m_state.error = ChatError::None;
@@ -165,9 +167,47 @@ inline std::string compactName(const std::string& value, float width) {
     return head.substr(0, end) + ending;
 }
 
+/// \brief Delay callbacks that can create cards until no vector references remain live.
+struct CardActions {
+    const ChatHooks& hooks;
+    const ChatLabels& labels;
+    std::optional<std::pair<std::string, ChatAttachmentAction>> command;
+
+    /// \brief Process the invisible button covering the name and thumbnail.
+    /// \param card Active card.
+    /// \param clicked Left-button activation.
+    /// \return Whether opening and showing previews is enabled.
+    bool handle(const ChatAttachment& card, bool clicked) {
+        if (!hooks.on_attachment_action) {
+            if (clicked && hooks.open) hooks.open(card);
+            return true;
+        }
+        using Action = ChatAttachmentAction;
+        const auto available = [&](Action action) {
+            return !hooks.can_attachment_action || hooks.can_attachment_action(card.id, action);
+        };
+        const bool open = available(Action::Open);
+        if (clicked && open) command.emplace(card.id, Action::Open);
+        if (ImGui::BeginPopupContextItem("##attachment-actions")) {
+            bool any = false;
+            for (const auto action : {Action::Open, Action::CopyContent, Action::CopyLink,
+                                      Action::Reattach, Action::SaveAs, Action::SaveToProject}) {
+                if (!available(action)) continue;
+                any = true;
+                if (ImGui::MenuItem(labels.attachment_actions[static_cast<int>(action)]))
+                    command.emplace(card.id, action);
+            }
+            if (!any) ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+        }
+        return open;
+    }
+};
+
 /// \brief Draw a bounded preview, literal filename, size, and optional remove control.
-inline bool drawFile(const ChatAttachment& item, const ChatHooks& hooks,
+inline bool drawFile(const ChatAttachment& item, CardActions& actions,
                      const FileGrid& layout, const char* remove) {
+    const auto& hooks = actions.hooks;
     const auto p = ImGui::GetCursorScreenPos();
     const auto em = ImGui::GetFontSize();
     const float pad = em * 0.55f;
@@ -180,11 +220,12 @@ inline bool drawFile(const ChatAttachment& item, const ChatHooks& hooks,
     auto* list = ImGui::GetWindowDrawList();
     const bool clicked = ImGui::InvisibleButton("##open", {layout.width-corner, layout.height});
     const bool hover = ImGui::IsItemHovered();
+    const bool may_open = actions.handle(item, clicked);
     if (hover) {
         ImGui::SetTooltip("%s", item.name.c_str());
-        if (hooks.open) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        if (may_open && (hooks.open || hooks.on_attachment_action))
+            ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
     }
-    if (clicked && hooks.open) hooks.open(item);
     list->AddRectFilled(p,{x2,y2}, ImGui::GetColorU32(hover ? ImGuiCol_FrameBgHovered : ImGuiCol_FrameBg),em*.44f);
     list->AddRect(p,{x2,y2}, ImGui::GetColorU32(ImGuiCol_Border),em*.44f);
     const auto ext = extension(item.name);
@@ -193,10 +234,11 @@ inline bool drawFile(const ChatAttachment& item, const ChatHooks& hooks,
         ImGui::PushClipRect(top, {top.x+box,top.y+bounds.y}, true);
         ImGui::SetCursorScreenPos(top);
         bool has_preview = false;
-        if (hooks.preview_box) has_preview = hooks.preview_box(item, box, bounds.y);
-        else if (hooks.preview) { hooks.preview(item); has_preview = !text; }
+        if (may_open && hooks.preview_box) has_preview = hooks.preview_box(item, box, bounds.y);
+        else if (may_open && hooks.preview) { hooks.preview(item); has_preview = !text; }
         if (!has_preview) {
-            const char* tag = text ? (ext == ".log" ? "LOG" : "TXT") : "IMG";
+            const bool image = ext == ".png" || ext == ".jpg" || ext == ".jpeg";
+            const char* tag = text ? (ext == ".log" ? "LOG" : "TXT") : (image ? "IMG" : "FILE");
             const auto label = ImGui::CalcTextSize(tag);
             list->AddRectFilled(top, {top.x+box, top.y+bounds.y},
                                 ImGui::GetColorU32(ImGuiCol_Header), em*.28f);
@@ -234,7 +276,7 @@ inline bool drawFile(const ChatAttachment& item, const ChatHooks& hooks,
 
 /// \brief Return the item to remove after the loop. Each row fills left to right.
 inline std::optional<std::size_t> drawGrid(const std::vector<ChatAttachment>& items,
-                                             const ChatHooks& hooks, const char* remove = nullptr) {
+                                             CardActions& actions, const char* remove = nullptr) {
     if (items.empty()) return {};
     std::optional<std::size_t> erased;
     const auto grid = fileGrid(ImGui::GetContentRegionAvail().x,items.size());
@@ -243,9 +285,13 @@ inline std::optional<std::size_t> drawGrid(const std::vector<ChatAttachment>& it
     for (std::size_t i = 0; i < items.size(); ++i) {
         ImGui::SetCursorScreenPos({base.x + (i % grid.columns) * (grid.width + grid.gap),
                                    base.y + (i / grid.columns) * step});
-        ImGui::PushID(static_cast<int>(i));
+        // An open context menu must follow its card when a neighboring card is removed.
+        // Hash arbitrary bytes first so ImGui never interprets '###' as a label separator.
+        if (actions.hooks.on_attachment_action)
+            ImGui::PushID(static_cast<int>(std::hash<std::string>{}(items[i].id)));
+        else ImGui::PushID(static_cast<int>(i));
         if (ImGui::IsRectVisible({grid.width,grid.height})) {
-            if (drawFile(items[i],hooks,grid,remove)) erased = i;
+            if (drawFile(items[i], actions, grid, remove)) erased = i;
         }
         ImGui::PopID();
     }
@@ -275,12 +321,13 @@ inline bool sendButton(const char* label, float width, bool show_label) {
 /// \brief Render chronological history. Do not steal scroll when reading older messages.
 /// \param state Per-conversation scroll tracking.
 /// \param messages Controller history.
-/// \param hooks Attachment callbacks.
+/// \param actions Deferred attachment callbacks.
 inline void drawHistory(
         ChatState& state,
         const std::vector<ChatMessage>& messages,
-        const ChatHooks& hooks
+        CardActions& actions
 ) {
+    const auto& hooks = actions.hooks;
     const bool is_at_bottom = ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 1.0f;
     const auto width = ImGui::GetContentRegionAvail().x;
     const auto em = ImGui::GetFontSize();
@@ -314,7 +361,7 @@ inline void drawHistory(
             ImGui::TextUnformatted(message.text.c_str());
             ImGui::PopTextWrapPos();
         }
-        drawGrid(message.attachments, hooks);
+        drawGrid(message.attachments, actions);
         ImGui::Separator();
         ImGui::PopID();
         if (extent) {
@@ -338,6 +385,7 @@ inline void DrawChat(
 ) {
     ImGui::PushID(id);
     const auto& labels = config.labels;
+    chat_detail::CardActions actions{hooks, labels, {}};
     const float row = ImGui::GetFrameHeightWithSpacing();
     const float edit_height = row * 2.5f;
     const auto& style = ImGui::GetStyle();
@@ -349,12 +397,12 @@ inline void DrawChat(
     const float height = ImGui::GetContentRegionAvail().y - edit_height - files_height - error_height
         - row - ImGui::GetStyle().ItemSpacing.y;
     if (ImGui::BeginChild("history", ImVec2(0, (std::max)(row, height)))) {
-        chat_detail::drawHistory(state, messages, hooks);
+        chat_detail::drawHistory(state, messages, actions);
     }
     ImGui::EndChild();
     if (files_height > 0) {
         if (ImGui::BeginChild("files", ImVec2(0, files_height - ImGui::GetStyle().ItemSpacing.y))) {
-            if (const auto erase = chat_detail::drawGrid(state.draft.attachments,hooks,labels.remove))
+            if (const auto erase = chat_detail::drawGrid(state.draft.attachments, actions, labels.remove))
                 RemoveChatAttachment(state,*erase,hooks);
         }
         ImGui::EndChild();
@@ -388,7 +436,15 @@ inline void DrawChat(
         }
         pending = std::move(scope.pending);
     }
-    if (pending) AttachChatFile(state, *pending, hooks, config);
+    if (pending && hooks.queue_pasted_file) {
+        try {
+            hooks.queue_pasted_file(std::move(*pending));
+        } catch (...) {
+            state.error = ChatError::Storage;
+        }
+    } else if (pending) {
+        AttachChatFile(state, *pending, hooks, config);
+    }
 
     ImGui::BeginDisabled(!hooks.pick_files || state.draft.attachments.size() >= config.max_files);
     if (chat_detail::attachButton(labels.attach)) {
@@ -430,6 +486,8 @@ inline void DrawChat(
     ImGui::EndDisabled();
     if (is_send && can_send && SubmitChatDraft(state, hooks)) state.focus_editor = true;
     ImGui::PopID();
+    if (actions.command)
+        hooks.on_attachment_action(std::move(actions.command->first), actions.command->second);
 }
 
 } // namespace ImGuiX::Widgets

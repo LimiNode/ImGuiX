@@ -1,10 +1,13 @@
 #include <imguix/core/i18n.hpp>
+#include <imguix/core/media/attachment_access.hpp>
+#include <imguix/widgets/chat/chat_state.hpp>
 #include <imguix/core/media/media_cache.hpp>
 #include <fstream>
 #include <iostream>
 #include <random>
 
-bool other(ImGuiX::Media::MediaCache& cache, const std::string& id);
+bool other(ImGuiX::Media::MediaCache& cache, const ImGuiX::Widgets::ChatMessage& message,
+           const ImGuiX::Media::AttachmentReader<int>& reader);
 
 int main() {
     namespace fs = std::filesystem;
@@ -24,6 +27,14 @@ int main() {
     options.scope = "review";
     ImGuiX::Media::MediaCache cache(options);
     const auto file = cache.stage("a.txt", {'o','k'})->get().file;
-    if (!file || !other(cache, file->id)) return 3;
-    std::cout << "PASS  Installed SDK, two translation units, LangStore, PluralRules, stage and reopen\n";
+    if (!file) return 3;
+    using namespace ImGuiX;
+    Widgets::ChatState state;
+    if (!Widgets::AttachChatReference(state, {file->id, "a.txt", 2})) return 4;
+    Media::AttachmentAccess<int> source;
+    source.describe = [](int, auto, const auto&) { return Media::AttachmentInfo{}; };
+    source.validate = [](const auto&, auto) { return Media::AttachmentError::Denied; };
+    Media::AttachmentReader<int> reader(source, [](auto) { return false; });
+    if (!other(cache, {"message", {}, {}, Widgets::ListChatAttachments(state.draft)}, reader)) return 5;
+    std::cout << "PASS  Installed SDK, two translation units, i18n, cache, cards and typed requests\n";
 }

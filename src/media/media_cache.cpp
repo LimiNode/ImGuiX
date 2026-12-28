@@ -142,7 +142,8 @@ struct DecodedBudget {
     }
 };
 
-File decode(std::string id, const std::string& ext, Bytes bytes, const MediaOptions& p, DecodedBudget& budget) {
+std::shared_ptr<MediaFile> decodeData(std::string id, const std::string& ext, const Bytes& bytes,
+                                      const MediaOptions& p, DecodedBudget& budget) {
     check(!bytes.empty());
     auto file = std::make_shared<MediaFile>();
     file->id = std::move(id);
@@ -178,6 +179,11 @@ File decode(std::string id, const std::string& ext, Bytes bytes, const MediaOpti
         file->height = h;
         budget.live.emplace_back(file);
     }
+    return file;
+}
+
+File decode(std::string id, const std::string& ext, Bytes bytes, const MediaOptions& p, DecodedBudget& budget) {
+    auto file = decodeData(std::move(id), ext, bytes, p, budget);
     file->bytes = std::move(bytes);
     return file;
 }
@@ -229,12 +235,6 @@ struct MediaCache::Impl {
         worker.join();
     }
 
-    static Request completed(Result result) {
-        std::promise<Result> p;
-        p.set_value(std::move(result));
-        return Request(new Ticket(p.get_future().share()));
-    }
-
     Request post(std::function<Result()> func, std::string key = {}) {
         std::lock_guard<std::mutex> lock(guard);
         if (!key.empty()) {
@@ -242,7 +242,7 @@ struct MediaCache::Impl {
             if (pos != flights.end()) if (auto q = pos->second.lock()) return q;
         }
         if (jobs.size() >= policy.max_pending)
-            return completed({MediaError::Busy, {}, 0});
+            return Ticket::completed({MediaError::Busy, {}, 0});
         Job j{std::move(key), std::move(func), {}};
         Request request(new Ticket(j.promise.get_future().share()));
         if (!j.key.empty()) flights[j.key] = request;
@@ -398,7 +398,7 @@ void MediaCache::setRetention(Seconds duration) {
 Request MediaCache::resource(std::string document, std::string href) {
     auto* impl = m_impl.get();
     if (document.size() > 4096 || href.size() > 4096)
-        return Impl::completed({MediaError::Limit, {}, 0});
+        return Ticket::completed({MediaError::Limit, {}, 0});
     auto key = "resource:" + document + '\0' + href;
     return impl->post([impl, doc = std::move(document), href = std::move(href)] {
         const auto& p = impl->policy;
@@ -419,7 +419,7 @@ Request MediaCache::resource(std::string document, std::string href) {
 Request MediaCache::remote(std::string url, std::string versioned_id) {
     auto* impl = m_impl.get();
     if (!allowed(url, impl->policy) || versioned_id.size() > 1024)
-        return Impl::completed({MediaError::Denied, {}, 0});
+        return Ticket::completed({MediaError::Denied, {}, 0});
     const auto identity = versioned_id.empty() ? "url/" + url : "object/" + versioned_id;
     const auto id = hashOf("remote/" + identity) + ".img";
     return impl->post([impl, id, url = std::move(url)] {
@@ -441,7 +441,7 @@ Request MediaCache::remote(std::string url, std::string versioned_id) {
 Request MediaCache::stage(std::string name, Bytes bytes) {
     const auto& policy = m_impl->policy;
     if (bytes.size() > (std::max)(policy.max_image_bytes, policy.max_text_bytes))
-        return Impl::completed({MediaError::Limit, {}, 0});
+        return Ticket::completed({MediaError::Limit, {}, 0});
     return stageFrom(std::move(name), [bytes = std::move(bytes)]() mutable { return std::move(bytes); });
 }
 
@@ -453,7 +453,7 @@ Request MediaCache::stageFrom(
     auto* impl = m_impl.get();
     if (!read || name.empty() || name.size() > 255 || name.find_first_of("\\/:") != std::string::npos ||
         name.find('\0') != std::string::npos)
-        return Impl::completed({MediaError::Denied, {}, 0});
+        return Ticket::completed({MediaError::Denied, {}, 0});
     return impl->post([impl, name = std::move(name), read = std::move(read), cancelled = std::move(cancelled)] {
         const auto check_active = [&] {
             check(!impl->stopping && (!cancelled || !cancelled->load()), MediaError::Cancelled);
@@ -482,9 +482,30 @@ Request MediaCache::stageFrom(
     });
 }
 
+Request MediaCache::preview(
+        std::string name,
+        std::shared_ptr<const Bytes> bytes,
+        std::shared_ptr<const std::atomic_bool> cancelled
+) {
+    auto* impl = m_impl.get();
+    if (!bytes || name.empty() || name.size() > 255 || name.find_first_of("\\/:") != std::string::npos ||
+            name.find('\0') != std::string::npos)
+        return Ticket::completed({MediaError::Invalid, {}, 0});
+    if (bytes->size() > (std::max)(impl->policy.max_image_bytes, impl->policy.max_text_bytes))
+        return Ticket::completed({MediaError::Limit, {}, 0});
+    return impl->post([impl, name = std::move(name), bytes = std::move(bytes), cancelled = std::move(cancelled)] {
+        check(!cancelled || !cancelled->load(), MediaError::Cancelled);
+        const auto ext = suffix(name);
+        auto file = decodeData({}, ext, *bytes, impl->policy, impl->budget);
+        if (isText(ext)) file->bytes = *bytes;
+        check(!impl->stopping && (!cancelled || !cancelled->load()), MediaError::Cancelled);
+        return Result{MediaError::None, file, 0};
+    });
+}
+
 Request MediaCache::reopen(std::string id) {
     auto* impl = m_impl.get();
-    if (!isId(id)) return Impl::completed({MediaError::Denied, {}, 0});
+    if (!isId(id)) return Ticket::completed({MediaError::Denied, {}, 0});
     return impl->post([impl, id] {
         auto file = impl->load(id);
         check(bool(file), MediaError::Missing);
