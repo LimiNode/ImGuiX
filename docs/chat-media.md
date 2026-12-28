@@ -1,6 +1,6 @@
 # Chat and media components
 
-[Русская версия](chat-media.ru.md)
+[Русская версия](chat-media.ru.md) · [Host storage, reusable links and attachment access](chat-attachments.md)
 
 The optional chat/media layer is enabled with `IMGUIX_ENABLE_MEDIA=ON`. The
 chat state and `DrawChat` widget are header-only and can be used without the

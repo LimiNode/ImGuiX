@@ -1,6 +1,6 @@
 # Чат и медиаресурсы
 
-[English](chat-media.md)
+[English](chat-media.md) · [Хранилище приложения, ссылки и доступ к вложениям](chat-attachments.ru.md)
 
 ## Пример на Windows
 
