@@ -150,42 +150,11 @@ if(IMGUIX_ENABLE_MEDIA)
     endif()
     set(IMGUIX_MEDIA_STB_DIR "${_IMGUIX_MEDIA_SFML_DIR}/extlibs/headers/stb_image" CACHE PATH
         "Directory containing the approved stb_image headers")
-    if(NOT EXISTS "${IMGUIX_MEDIA_HMAC_DIR}/sha256.hpp")
-        message(FATAL_ERROR "IMGUIX_MEDIA_HMAC_DIR must contain sha256.hpp")
+    if(NOT EXISTS "${IMGUIX_MEDIA_HMAC_DIR}/sha256.hpp" OR NOT EXISTS "${IMGUIX_MEDIA_HMAC_DIR}/sha256.cpp")
+        message(FATAL_ERROR "IMGUIX_MEDIA_HMAC_DIR must contain the pinned hmac-cpp SHA-256 sources")
     endif()
     if(NOT EXISTS "${IMGUIX_MEDIA_STB_DIR}/stb_image.h")
         message(FATAL_ERROR "IMGUIX_MEDIA_STB_DIR must contain stb_image.h")
-    endif()
-
-    if(NOT TARGET hmac)
-        get_property(_IMGUIX_HAD_BUILD_EXAMPLE CACHE BUILD_EXAMPLE PROPERTY TYPE SET)
-        get_property(_IMGUIX_HAD_BUILD_TESTS CACHE BUILD_TESTS PROPERTY TYPE SET)
-        if(_IMGUIX_HAD_BUILD_EXAMPLE)
-            get_property(_IMGUIX_BUILD_EXAMPLE_VALUE CACHE BUILD_EXAMPLE PROPERTY VALUE)
-        endif()
-        if(_IMGUIX_HAD_BUILD_TESTS)
-            get_property(_IMGUIX_BUILD_TESTS_VALUE CACHE BUILD_TESTS PROPERTY VALUE)
-        endif()
-        set(BUILD_EXAMPLE OFF CACHE BOOL "" FORCE)
-        set(BUILD_TESTS OFF CACHE BOOL "" FORCE)
-        add_subdirectory("${IMGUIX_MEDIA_HMAC_DIR}"
-            "${CMAKE_BINARY_DIR}/_deps/hmac-cpp" EXCLUDE_FROM_ALL)
-        # hmac-cpp is a source dependency. Rewrite its exported include path so
-        # an installed ImGuiX package never points at this checkout.
-        set_target_properties(hmac PROPERTIES
-            INTERFACE_INCLUDE_DIRECTORIES
-                "$<BUILD_INTERFACE:${IMGUIX_MEDIA_HMAC_DIR}>;$<INSTALL_INTERFACE:include/hmac_cpp>")
-        set(_IMGUIX_MEDIA_OWNS_HMAC ON)
-        if(_IMGUIX_HAD_BUILD_EXAMPLE)
-            set(BUILD_EXAMPLE "${_IMGUIX_BUILD_EXAMPLE_VALUE}" CACHE BOOL "" FORCE)
-        else()
-            unset(BUILD_EXAMPLE CACHE)
-        endif()
-        if(_IMGUIX_HAD_BUILD_TESTS)
-            set(BUILD_TESTS "${_IMGUIX_BUILD_TESTS_VALUE}" CACHE BOOL "" FORCE)
-        else()
-            unset(BUILD_TESTS CACHE)
-        endif()
     endif()
 
     add_library(imguix_media STATIC src/media/media_cache.cpp)
@@ -199,10 +168,12 @@ if(IMGUIX_ENABLE_MEDIA)
             "${IMGUIX_MEDIA_HMAC_DIR}"
             "${IMGUIX_MEDIA_STB_DIR}"
     )
-    if(_IMGUIX_MEDIA_OWNS_HMAC)
+    # A parent target may be local to the build. Keep installable archives
+    # self-contained without changing parent targets or hmac-cpp cache options.
+    if(TARGET hmac AND CMAKE_SKIP_INSTALL_RULES)
         target_link_libraries(imguix_media PRIVATE hmac)
     else()
-        target_link_libraries(imguix_media PRIVATE "$<BUILD_INTERFACE:hmac>")
+        target_sources(imguix_media PRIVATE "${IMGUIX_MEDIA_HMAC_DIR}/sha256.cpp")
     endif()
     target_compile_features(imguix_media PUBLIC cxx_std_17)
     target_compile_definitions(imguix_media PUBLIC IMGUIX_ENABLE_MEDIA)
@@ -274,9 +245,8 @@ if(IMGUIX_USE_IMSPINNER)
 endif()
 
 if(IMGUIX_USE_IMGUI_MD)
-    if(NOT TARGET imgui::imgui)
+    if(NOT TARGET imgui::imgui AND NOT IMGUIX_USE_SFML_BACKEND)
         imguix_use_or_fetch_imgui(IMGUI_TARGET)
-        set(IMGUI_LIB "${IMGUI_TARGET}")
     endif()
     imguix_use_or_fetch_imgui_md(IMGUI_MD_TARGET)
 endif()
@@ -404,6 +374,10 @@ else()
         PRIVATE ${IMGUI_LIB} ${BACKEND_LIBS}
     )
 
+    if(WIN32)
+        target_link_libraries(imguix PRIVATE comctl32 dwmapi)
+    endif()
+
     # Ensure backend define participates in this target's compilation
     if(_IMGUIX_BACKEND_DEFINE)
         target_compile_definitions(imguix PUBLIC ${_IMGUIX_BACKEND_DEFINE})
@@ -507,8 +481,12 @@ endif()
 if(IMGUIX_BUILD_TESTS)
     enable_testing()
     file(GLOB TESTS CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/tests/*.cpp")
-    set(_IMGUIX_MEDIA_TESTS chat_dib_test chat_frame_test media_cache_test media_cache_queue_test markdown_history_test)
-    set(_IMGUIX_MARKDOWN_TESTS media_cache_test)
+    set(_IMGUIX_CHAT_TESTS chat_media_test chat_limits_test media_origin_test)
+    set(_IMGUIX_MEDIA_TESTS
+        chat_dib_test chat_frame_test chat_preview_test chat_import_test
+        media_cache_test media_cache_queue_test markdown_history_test)
+    add_custom_target(imguix_media_checks)
+    set(_IMGUIX_MARKDOWN_TESTS markdown_history_test)
     list(REMOVE_ITEM TESTS
         "${PROJECT_SOURCE_DIR}/tests/test_layout_primitives_multi_tu_support.cpp")
 
@@ -636,7 +614,13 @@ if(IMGUIX_BUILD_TESTS)
             target_link_libraries(${TEST_NAME} PRIVATE imgui_md::imgui_md)
         endif()
 
-        imguix_add_imgui_demo(${TEST_NAME})
+        if(TEST_NAME STREQUAL "chat_preview_test")
+            target_compile_definitions(chat_preview_test PRIVATE
+                IMGUIX_TEST_FONT="${PROJECT_SOURCE_DIR}/assets/data/resources/fonts/NotoSans-Regular.ttf")
+        endif()
+        if(NOT TEST_NAME IN_LIST _IMGUIX_MEDIA_TESTS AND NOT TEST_NAME IN_LIST _IMGUIX_CHAT_TESTS)
+            imguix_add_imgui_demo(${TEST_NAME})
+        endif()
 
         if(WIN32)
             target_link_libraries(${TEST_NAME} PRIVATE gdi32 user32 comctl32 dwmapi)
@@ -651,11 +635,22 @@ if(IMGUIX_BUILD_TESTS)
         )
 
         add_test(NAME ${TEST_NAME} COMMAND ${TEST_NAME})
+        if(TEST_NAME IN_LIST _IMGUIX_MEDIA_TESTS OR TEST_NAME IN_LIST _IMGUIX_CHAT_TESTS)
+            add_dependencies(imguix_media_checks ${TEST_NAME})
+            set_tests_properties(${TEST_NAME} PROPERTIES LABELS "imguix_media" TIMEOUT 60)
+        endif()
     endforeach()
 endif()
 
 # ===== Package Config (build tree) =====
 include(CMakePackageConfigHelpers)
+if(TARGET SFML::Graphics)
+    get_target_property(_IMGUIX_SFML_TYPE SFML::Graphics TYPE)
+endif()
+set(_IMGUIX_PACKAGE_FMT OFF)
+if(NOT IMGUIX_HEADER_ONLY AND (FMT_INSTALL OR NOT TARGET fmt))
+    set(_IMGUIX_PACKAGE_FMT ON)
+endif()
 configure_package_config_file(
     cmake/ImGuiXConfig.cmake.in
     ${CMAKE_BINARY_DIR}/ImGuiXConfig.cmake
@@ -675,18 +670,10 @@ if(TARGET imguix_media)
         LIBRARY DESTINATION lib
         RUNTIME DESTINATION bin
     )
-    if(_IMGUIX_MEDIA_OWNS_HMAC)
-        install(TARGETS hmac
-            EXPORT ImGuiXTargets
-            ARCHIVE DESTINATION lib
-            LIBRARY DESTINATION lib
-            RUNTIME DESTINATION bin
-        )
-        install(DIRECTORY "${IMGUIX_MEDIA_HMAC_DIR}/"
-            DESTINATION include/hmac_cpp
-            FILES_MATCHING PATTERN "*.hpp"
-        )
-    endif()
+    install(FILES "${IMGUIX_MEDIA_HMAC_DIR}/LICENSE"
+        DESTINATION share/licenses/ImGuiX RENAME hmac-cpp-LICENSE OPTIONAL)
+    # sha256.cpp contains the upstream BSD attribution and disclaimer.
+    install(FILES "${IMGUIX_MEDIA_HMAC_DIR}/sha256.cpp" DESTINATION share/licenses/ImGuiX)
 endif()
 
 # ===== Examples =====
@@ -820,9 +807,7 @@ if(IMGUIX_BUILD_EXAMPLES)
             "${CMAKE_CURRENT_LIST_DIR}/include"
             "${_IMGUI_DIR}/misc/cpp"
             "${PROJECT_SOURCE_DIR}/libs/imgui-sfml"
-            "${PROJECT_SOURCE_DIR}/libs/hmac-cpp"
-            "${PROJECT_SOURCE_DIR}/libs/SFML/extlibs/headers/stb_image"
-            "${PROJECT_SOURCE_DIR}/libs/SFML/extlibs/headers/glad/include"
+            "${IMGUIX_MEDIA_STB_DIR}"
         )
         target_link_libraries(chat_media_demo PRIVATE
             ${IMGUI_SFML_TARGET} ${BACKEND_LIBS} fmt::fmt nlohmann_json::nlohmann_json
@@ -853,7 +838,7 @@ install(DIRECTORY ${PROJECT_SOURCE_DIR}/include/imguix
 if(IMGUIX_VENDOR_JSON)
     # Place headers so <nlohmann/json.hpp> works out of the box
     install(DIRECTORY ${PROJECT_SOURCE_DIR}/libs/json/include/nlohmann
-            DESTINATION include/nlohmann)
+            DESTINATION include)
 endif()
 
 install(EXPORT ImGuiXTargets
@@ -1004,13 +989,9 @@ if(IMGUIX_SDK_BUNDLE_DEPS)
         endif()
     endif()
 
-    # --- nlohmann-json (header-only) when vendored ---
+    # Vendored JSON headers are installed above, independently of target bundling.
     if(IMGUIX_VENDOR_JSON)
         imguix_install_target_with_headers(nlohmann_json)
-        if(EXISTS "${PROJECT_SOURCE_DIR}/libs/json/include/nlohmann")
-            install(DIRECTORY "${PROJECT_SOURCE_DIR}/libs/json/include/nlohmann"
-                    DESTINATION include)
-        endif()
     endif()
 
     # --- ImPlot: headers ---

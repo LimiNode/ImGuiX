@@ -15,9 +15,11 @@ function(imguix_use_or_fetch_imgui_md OUT_VAR)
     set(_MD4C_INC "")
 
     # 1) Try system md4c (vcpkg/OS packages)
-    find_path(MD4C_INCLUDE_DIR NAMES md4c.h PATH_SUFFIXES include)
-    find_library(MD4C_LIBRARY NAMES md4c)
-    if(MD4C_INCLUDE_DIR AND MD4C_LIBRARY)
+    if(NOT IMGUIX_DEPS_MODE STREQUAL "BUNDLED")
+        find_path(MD4C_INCLUDE_DIR NAMES md4c.h PATH_SUFFIXES include)
+        find_library(MD4C_LIBRARY NAMES md4c)
+    endif()
+    if(NOT IMGUIX_DEPS_MODE STREQUAL "BUNDLED" AND MD4C_INCLUDE_DIR AND MD4C_LIBRARY)
         add_library(md4c_sys UNKNOWN IMPORTED)
         set_target_properties(md4c_sys PROPERTIES
             IMPORTED_LOCATION "${MD4C_LIBRARY}"
@@ -88,7 +90,7 @@ function(imguix_use_or_fetch_imgui_md OUT_VAR)
         PRIVATE "${_MD4C_INC}"
     )
 
-    target_link_libraries(imgui_md PUBLIC imgui::imgui ${MD4C_TGT})
+    target_link_libraries(imgui_md PUBLIC ${IMGUI_LIB} ${MD4C_TGT})
 
     set_target_properties(imgui_md PROPERTIES
         POSITION_INDEPENDENT_CODE ON

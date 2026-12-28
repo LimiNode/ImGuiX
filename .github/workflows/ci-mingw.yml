@@ -44,7 +44,7 @@ jobs:
           CXX: x86_64-w64-mingw32-g++
           PATH: "/c/Program Files/Git/bin:$PATH"
         run: |
-          set -e
+          set -eo pipefail
           mkdir -p build
           which git && git --version
           cmake -S . -B build -G "Ninja" \
@@ -69,13 +69,13 @@ jobs:
 
       - name: Build
         run: |
-          set -e
+          set -eo pipefail
           cmake --build build --config Release --parallel \
           2>&1 | tee build/build.log
 
       - name: Install (SDK)
         run: |
-          set -e
+          set -eo pipefail
           cmake --build build --config Release --target install \
           2>&1 | tee build/install.log
 

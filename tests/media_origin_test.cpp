@@ -11,15 +11,7 @@
 #include <string_view>
 #include <unordered_map>
 #include <vector>
-#include <nlohmann/json.hpp>
-#include <fmt/format.h>
-#include <imguix/core/i18n/PluralRules.hpp>
-#include <imguix/core/i18n/LangStore.hpp>
-#ifndef IMGUIX_HEADER_ONLY
-#  include <imguix/core/i18n/PluralRules.ipp>
-#  include <imguix/core/i18n/LangStore.ipp>
-#endif
-#include <imguix/core/media/media_cache.hpp>
+#include <imguix/core/i18n.hpp>
 namespace fs = std::filesystem;
 int main() {
     auto root = fs::temp_directory_path() / ("imguix-lang-" + std::to_string(std::random_device{}()));

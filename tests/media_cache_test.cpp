@@ -1,6 +1,8 @@
 #include "../examples/chat_media/chat_controller.hpp"
+#ifdef IMGUIX_ENABLE_IMGUI_MD
 #include "../examples/chat_media/message_images.hpp"
 #include <imguix/extensions/media/markdown_images.hpp>
+#endif
 #include <sha256.hpp>
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include <stb_image_write.h>
@@ -191,6 +193,7 @@ void testShutdown(Fixture& f) {
     std::cout << "PASS  queue backpressure, shutdown and cancellation\n";
 }
 
+#ifdef IMGUIX_ENABLE_IMGUI_MD
 void testRender(Fixture& f) {
     MediaCache cache(f.p);
     ImGui::CreateContext();
@@ -278,11 +281,15 @@ void testRender(Fixture& f) {
     std::cout << "PASS  Dear ImGui draw commands, Markdown inside link, scoped attachment, upload/release, chat outbox and retry\n";
 }
 
+#endif
+
 int main() {
     Fixture f;
     testCache(f);
     testResources(f);
     testShutdown(f);
+#ifdef IMGUIX_ENABLE_IMGUI_MD
     testRender(f);
+#endif
 }
 

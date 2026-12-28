@@ -1,5 +1,7 @@
 # Chat and media components
 
+[Русская версия](chat-media.ru.md)
+
 The optional chat/media layer is enabled with `IMGUIX_ENABLE_MEDIA=ON`. The
 chat state and `DrawChat` widget are header-only and can be used without the
 cache, Markdown, curl, a renderer, or a server. `MediaCache` is available as
@@ -10,7 +12,10 @@ the experimental `IMGUIX_MEDIA_HEADER_ONLY` switch.
 
 The build takes `IMGUIX_MEDIA_STB_DIR` (headers) and `IMGUIX_MEDIA_HMAC_DIR`
 (sources) from the pinned dependencies by default. A parent project can point
-these paths at its existing checkouts. Applications using the optional Win32
+these paths at its existing checkouts. The installed archive includes the SHA-256
+implementation from hmac-cpp. Installable builds use its pinned `sha256.hpp` and
+`sha256.cpp` even when a parent owns a private `hmac` target. Embedded builds with
+`CMAKE_SKIP_INSTALL_RULES=ON` can link that target directly. Applications using the optional Win32
 clipboard encoder supply `stb_image_write.h` separately and define
 `STB_IMAGE_WRITE_IMPLEMENTATION` in one source file only.
 
@@ -70,14 +75,6 @@ image conversion work outside the render frame. `MarkdownImages` has a
 per-document resolver. It does not open arbitrary URLs or read the temporary
 cache for ordinary relative links.
 
-## Verification
-
-The media profile includes `chat_dib_test`, `chat_media_test`, `chat_frame_test`,
-and `media_origin_test`. The current `media_cache_test` also requires Markdown. The ordinary test set remains
-available with `IMGUIX_ENABLE_MEDIA=OFF`. Windows clipboard/file-dialog and
-GPU-context behavior still require native application qualification.
-
-
 ## Interactive example
 
 With the SFML backend and media support enabled, the repository builds an
@@ -87,7 +84,8 @@ interactive host for the widget as `chat_media_demo`.
 cmake -S . -B build-mingw -G "MinGW Makefiles" `
   -DIMGUIX_USE_SFML_BACKEND=ON `
   -DIMGUIX_ENABLE_MEDIA=ON `
-  -DIMGUIX_BUILD_EXAMPLES=ON
+  -DIMGUIX_BUILD_EXAMPLES=ON `
+  -DIMGUIX_BUILD_TESTS=ON
 cmake --build build-mingw --target chat_media_demo --parallel 8
 ```
 
@@ -95,10 +93,59 @@ On Windows the example connects the chat hooks to the native clipboard and file
 picker. `Ctrl+V` imports text or an image from the clipboard. The file picker
 accepts PNG, JPEG, TXT, and LOG files and supports selecting several files in
 one operation. The header button switches the sample UI between English and
-Russian.
-
+Russian. The local reply is simulated. The example uses a unique temporary
+root that is removed on exit. Only attach data safe for a local preview.
 
 Attachments wrap in rows. The draft scrolls after one or two rows depending
 on window height. Use `ChatHooks::preview_box` for bounded previews. Return
 false to show a file badge. `Ctrl+Enter` sends with the default ImGui keyboard
 configuration, and `Enter` inserts a newline. Send is at the right edge.
+
+Click the name or thumbnail in the draft or history. Use Fit, 1:1, the wheel or
+the zoom buttons and drag to pan. TXT and LOG previews provide selection,
+scrolling and Copy all for UTF-8. Escape, X or clicking outside closes the popup.
+A click while loading opens the same popup immediately. Retry reuses a failed
+draft source or a history key. Remove an invalid card to submit the rest.
+
+| Policy | Widget or cache default | Example |
+|---|---|---|
+| Cards per draft | 4 | 12 |
+| Image and text limits | 8 MiB and 512 KiB | same |
+| Combined original bytes | Unlimited | 32 MiB |
+| Queued cache jobs | 12 | 16 |
+| Live decoded RGBA | 256 MiB | 160 MiB |
+| Raw clipboard snapshots | Host policy | 65 MiB each, 96 MiB total |
+
+Each file selected gets a result. The editor takes an independent Windows
+clipboard snapshot and hands off file reads, DIB conversion, encoding and
+validation through `stageFrom`. Use `queue_clipboard_image` to consume a deferred
+paste. Returning false passes control to the legacy callback and text editor.
+Setting `can_submit` gates both the button and keyboard. `attachment_status`
+can substitute a localized status for the byte count. Pending cards consume a
+slot immediately. The controller checks total bytes before showing or sending
+completed results. It drops late completions after removal or a conversation
+change. Workers must bound their own I/O and avoid references to UI objects.
+
+`max_decoded_bytes` bounds live RGBA payloads, excluding codec scratch space,
+original bytes and GPU textures. The example releases hidden history handles
+and reopens visible ones by key. Hosts can opt into variable-height clipping
+with `layout_revision`. Change the revision when content, font, style, locale
+or attachment geometry changes. Return `std::nullopt` while layout is unstable.
+The widget invalidates on width, font size and vertical spacing changes.
+
+## Verification
+
+```powershell
+cmake --build build-mingw --target imguix_media_checks
+ctest --test-dir build-mingw -L '^imguix_media$' --no-tests=error --output-on-failure
+```
+
+[CI](../.github/workflows/ci-media.yml) checks the exact
+[test manifest](../tests/media_sdk/manifest.py) in header-only and compiled
+profiles. Media OFF exercises the widget and i18n in both Markdown modes.
+Media ON adds storage, DIB, worker, click and frame tests. Only Markdown ON
+with Media ON adds history image comparison. The SDK check installs and
+relocates the package before linking and running a two-source application.
+It also tests a parent with and without a private hmac target. The CI demo
+step verifies the executable and font. Native dialogs, clipboard integration
+and graphics still require desktop checks.
