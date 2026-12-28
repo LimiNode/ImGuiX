@@ -65,7 +65,17 @@ namespace ImGuiX::Example {
         /// \param file Validated, immutable cache result.
         /// \param views Render-context texture owner.
         /// \param russian Use Russian controls.
-        void content(const Media::File& file, Media::ImageViews& views, bool russian) {
+        /// \param allow_copy Enable the built-in text editor and its clipboard shortcuts.
+        void content(const Media::File& file, Media::ImageViews& views, bool russian, bool allow_copy = true) {
+            if (file->rgba.empty() && !allow_copy) {
+                // A scoped host may require a separate authorization check for clipboard export.
+                if (ImGui::BeginChild("##read-only", {}, ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar)) {
+                    const auto* begin = reinterpret_cast<const char*>(file->bytes.data());
+                    ImGui::TextUnformatted(begin, begin + file->bytes.size());
+                }
+                ImGui::EndChild();
+                return;
+            }
             if (file->rgba.empty()) {
                 if (m_text.empty()) m_text.assign(reinterpret_cast<const char*>(file->bytes.data()), file->bytes.size());
                 if (ImGui::Button(russian ? u8"Скопировать всё" : "Copy all"))

@@ -2,10 +2,11 @@
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 
 #include "chat_controller.hpp"
+#include "ChatDemoLabels.hpp"
 #include <imguix/widgets/chat/chat_files.hpp>
 #include <imguix/widgets/chat/chat_win32.hpp>
 #include <imguix/extensions/media/sfml_textures.hpp>
-#include <imguix/utils/path_utils.hpp>
+#include "ChatDemoStyle.hpp"
 #include <random>
 #include <imgui-SFML.h>
 #include <imgui.h>
@@ -29,28 +30,6 @@ using namespace ImGuiX::Media;
 
 namespace {
 
-ChatLabels labels(bool russian) {
-    ChatLabels result;
-    if (russian) {
-        result.attach = u8"Прикрепить файл";
-        result.remove = u8"Удалить";
-        result.send = u8"Отправить";
-        result.paste = u8"Вставка";
-        result.modes[0] = u8"Авто";
-        result.modes[1] = u8"Текст в сообщение";
-        result.modes[2] = u8"TXT-файл";
-        result.errors[1] = u8"Неподдерживаемый файл или неверный UTF-8";
-        result.errors[2] = u8"Файл слишком большой";
-        result.errors[3] = u8"Слишком много вложений";
-        result.errors[4] = u8"Не удалось сохранить вложение";
-        result.errors[5] = u8"Сообщение отклонено";
-        result.errors[6] = u8"Не удалось прочитать буфер обмена";
-        result.errors[7] = u8"Не удалось открыть выбор файла";
-        result.errors[8] = u8"Превышен общий размер вложений";
-    }
-    return result;
-}
-
 std::string attachmentName(const ChatDraft& draft, std::size_t index) {
     return index < draft.attachments.size() ? draft.attachments[index].name : "attachment";
 }
@@ -65,23 +44,7 @@ int main() {
         return 1;
     }
 
-    // Keep demo styling local to this standalone ImGui context.
-    ImGui::GetIO().IniFilename = nullptr;
-    auto& style = ImGui::GetStyle();
-    style.FrameRounding = 5.f;
-    style.PopupRounding = 8.f;
-    style.WindowPadding = {16.f, 14.f};
-    style.FramePadding = {9.f, 6.f};
-    style.ItemSpacing = {9.f, 7.f};
-    style.Colors[ImGuiCol_WindowBg] = ImVec4(.065f, .083f, .115f, 1.f);
-    style.Colors[ImGuiCol_PopupBg] = ImVec4(.09f, .115f, .155f, 1.f);
-    style.Colors[ImGuiCol_FrameBg] = ImVec4(.125f, .167f, .228f, 1.f);
-    style.Colors[ImGuiCol_TextDisabled] = ImVec4(.65f, .72f, .82f, 1.f);
-    style.Colors[ImGuiCol_Button] = ImVec4(.14f, .32f, .55f, 1.f);
-    const auto path = ImGuiX::Utils::resolveExecPath("data/resources/fonts/NotoSans-Regular.ttf");
-    if (!std::filesystem::is_regular_file(std::filesystem::u8path(path)) ||
-        !ImGui::GetIO().Fonts->AddFontFromFileTTF(path.c_str(), 17.0f, nullptr, ImGui::GetIO().Fonts->GetGlyphRangesCyrillic()) ||
-        !ImGui::SFML::UpdateFontTexture()) {
+    if (!Example::setupChatStyle()) {
         std::cerr << "Could not load the demo's Cyrillic font\n";
         ImGui::SFML::Shutdown();
         return 2;
@@ -174,7 +137,7 @@ int main() {
     const auto localize = [&] {
         chat.russian = russian;
         window.setTitle(russian ? sf::String(L"ImGuiX - Чат с поддержкой") : sf::String("ImGuiX Chat Media Preview"));
-        chat.config.labels = labels(russian);
+        chat.config.labels = Example::chatLabels(russian);
         chat.history[0].author = chat.history[1].author = russian ? u8"Поддержка" : "Support";
         chat.history[0].text = russian ?
             u8"Вставьте текст или снимок через Ctrl+V либо выберите файлы скрепкой. Поддерживаются PNG, JPEG, TXT и LOG." :
