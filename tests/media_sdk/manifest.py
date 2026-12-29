@@ -4,9 +4,9 @@ from pathlib import Path
 import sys
 
 manifest, media, markdown = sys.argv[1:]
-expected = {"chat_limits_test", "chat_media_test", "media_origin_test"}
+expected = {"attachment_widget_test", "attachment_access_test", "chat_limits_test", "chat_media_test", "media_origin_test"}
 if media == "ON":
-    expected.update({"chat_dib_test", "chat_frame_test", "chat_preview_test", "chat_import_test",
+    expected.update({"attachment_project_test", "chat_dib_test", "chat_frame_test", "chat_preview_test", "chat_import_test",
                      "media_cache_test", "media_cache_queue_test"})
     if markdown == "ON":
         expected.add("markdown_history_test")

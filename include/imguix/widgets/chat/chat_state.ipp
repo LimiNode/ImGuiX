@@ -36,14 +36,21 @@ inline bool measureText(std::string_view text, std::size_t& characters, std::siz
     return true;
 }
 
+/// \brief Check a display basename independently of any application-specific extension.
+/// \param name Proposed name.
+/// \return True for plain, bounded UTF-8 without a path or control characters.
+inline bool validName(std::string_view name) {
+    std::size_t characters, lines;
+    return !name.empty() && name.size() <= 255 && name.find_first_of("/\\:") == name.npos &&
+        measureText(name, characters, lines) &&
+        std::none_of(name.begin(), name.end(), [](unsigned char ch) { return ch < 32 || ch == 127; });
+}
+
 /// \brief Classify names for size limits and signature checks.
 /// \param name UTF-8 basename.
 /// \return Lowercase ASCII extension including the leading period, or empty.
 inline std::string extension(std::string_view name) {
-    if (name.empty() || name.size() > 255 || name.find_first_of("/\\:") != name.npos) return {};
-    std::size_t characters, lines;
-    if (!measureText(name, characters, lines)) return {};
-    for (unsigned char c : name) if (c < 32 || c == 127) return {};
+    if (!validName(name)) return {};
     const auto pos = name.rfind('.');
     if (pos == 0 || pos == name.npos) return {};
     std::string ext(name.substr(pos));
@@ -96,6 +103,15 @@ inline bool fitsDraft(const ChatDraft& draft, std::size_t bytes, const ChatConfi
     return bytes <= remaining;
 }
 
+/// \brief Check the current draft. Only the host can also check history and pending actions.
+/// \param draft Active draft.
+/// \param key Host-provided occurrence key.
+/// \return True if the draft already holds this key.
+inline bool hasCard(const ChatDraft& draft, const std::string& key) {
+    return std::any_of(draft.attachments.begin(), draft.attachments.end(),
+        [&](const auto& card) { return card.id == key; });
+}
+
 } // namespace chat_detail
 
 inline bool AttachChatFile(
@@ -124,10 +140,32 @@ inline bool AttachChatFile(
     } catch (...) {
         return false;
     }
-    if (item.id.empty()) return false;
+    // A colliding key cannot identify a new acquisition. Releasing it might erase the first card.
+    // Legacy hosts without actions may still reference-count repeated resource IDs.
+    if (item.id.empty() || (hooks.on_attachment_action && chat_detail::hasCard(state.draft, item.id)))
+        return false;
     list.push_back(std::move(item));
     state.error = ChatError::None;
     return true;
+}
+
+inline bool AttachChatReference(ChatState& state, ChatAttachment item, const ChatConfig& config) {
+    auto& list = state.draft.attachments;
+    const auto ext = chat_detail::extension(item.name);
+    const bool text = ext == ".txt" || ext == ".log";
+    const bool image = ext == ".png" || ext == ".jpg" || ext == ".jpeg";
+    if (list.size() >= config.max_files) state.error = ChatError::TooMany;
+    else if (item.id.empty() || !chat_detail::validName(item.name) || chat_detail::hasCard(state.draft, item.id))
+        state.error = ChatError::InvalidFile;
+    else if ((text && item.byte_count > config.max_text_bytes) ||
+             (image && item.byte_count > config.max_image_bytes)) state.error = ChatError::TooLarge;
+    else if (!chat_detail::fitsDraft(state.draft, item.byte_count, config)) state.error = ChatError::TotalSize;
+    else {
+        list.push_back(std::move(item));
+        state.error = ChatError::None;
+        return true;
+    }
+    return false;
 }
 
 inline void RemoveChatAttachment(ChatState& state, std::size_t index, const ChatHooks& hooks) {

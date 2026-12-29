@@ -39,6 +39,23 @@ struct ChatMessage {
     std::vector<ChatAttachment> attachments;
 };
 
+/// \brief Take a stable snapshot of the draft references for host code.
+/// \param draft Current editable message.
+/// \return Card keys and display metadata only. Resolve the keys in the active host context.
+inline std::vector<ChatAttachment> ListChatAttachments(const ChatDraft& draft) {
+    return draft.attachments;
+}
+
+/// \brief Take a stable snapshot of the message references for host code.
+/// \param message A particular message revision.
+/// \return Card keys and display metadata only. No content is read or forwarded.
+inline std::vector<ChatAttachment> ListChatAttachments(const ChatMessage& message) {
+    return message.attachments;
+}
+
+/// \brief Optional host commands for both draft and history cards.
+enum class ChatAttachmentAction { Open, CopyContent, CopyLink, Reattach, SaveAs, SaveToProject };
+
 /// \brief Explicit override for pasting plain text into this conversation.
 enum class ChatPaste { Auto, Inline, Attachment };
 
@@ -56,6 +73,9 @@ struct ChatLabels {
         "", "Unsupported file or invalid UTF-8", "File too large", "Too many attachments",
         "Cannot store attachment", "Message was not accepted", "Cannot read clipboard",
         "Cannot open file picker", "Combined attachment size exceeded"
+    };
+    const char* attachment_actions[6] = {
+        "Open", "Copy contents", "Copy internal link", "Attach again", "Save as...", "Save to project"
     };
 };
 
@@ -92,6 +112,8 @@ struct ChatState {
 
 /// \brief Synchronous UI hooks. Send and storage callbacks must copy any required inputs.
 struct ChatHooks {
+    /// With on_attachment_action, return a fresh key per card, even for deduplicated bytes.
+    /// The host owns the key namespace across draft, history and pending operations.
     std::function<std::string(const ChatFile&)> store;
     std::function<void(const ChatAttachment&)> release;
     std::function<void(const ChatAttachment&)> preview;
@@ -111,6 +133,14 @@ struct ChatHooks {
     /// Optional opt-in to clipping. Return null while layout can change, or a revision
     /// covering text, attachment list, image sizes, locale and custom rendering policy.
     std::function<std::optional<std::size_t>(const ChatMessage&)> layout_revision;
+    /// Deferred until DrawChat has finished iterating. The handler receives its own copy of the key.
+    std::function<void(std::string, ChatAttachmentAction)> on_attachment_action;
+    /// Fast presentation hint only. The handler must independently authorize every operation.
+    std::function<bool(const std::string&, ChatAttachmentAction)> can_attachment_action;
+    /// Auto paste only. Return true to consume a recognized host link, including rejected links.
+    std::function<bool(std::string)> paste_attachment_link;
+    /// Optional deferred intake of a pasted TXT or encoded image. The host checks admission on completion.
+    std::function<void(ChatFile)> queue_pasted_file;
 };
 
 /// \brief Validate and acquire one draft attachment.
@@ -119,12 +149,20 @@ struct ChatHooks {
 /// \param hooks Storage and ownership callbacks.
 /// \param config Attachment policies.
 /// \return True when a reference was acquired.
+/// \note In action mode a repeated draft key is a Storage error. No release is issued for it.
 inline bool AttachChatFile(
         ChatState& state,
         const ChatFile& file,
         const ChatHooks& hooks,
         const ChatConfig& config = {}
 );
+
+/// \brief Add a host-authorized reference without importing its content or calling store.
+/// \param state Draft being edited.
+/// \param item Fresh card key and verified metadata. The host retains ownership on failure.
+/// \param config Card and byte policies. The host authorizes any custom file type.
+/// \return True if the draft acquired this reference.
+inline bool AttachChatReference(ChatState& state, ChatAttachment item, const ChatConfig& config = {});
 
 /// \brief Release a single draft reference.
 /// \param state Conversation being edited.

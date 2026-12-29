@@ -101,8 +101,9 @@ jobs:
             -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=Release \
             -DIMGUIX_BUILD_EXAMPLES=ON -DIMGUIX_BUILD_TESTS=OFF -DIMGUIX_IMGUI_FREETYPE=ON \
             -DIMGUIX_USE_SFML_BACKEND=ON -DIMGUIX_ENABLE_MEDIA=ON -DIMGUIX_USE_IMGUI_MD=ON
-          cmake --build build-mingw --target chat_media_demo --parallel 2
+          cmake --build build-mingw --target chat_media_demo chat_attachment_demo --parallel 2
           test -f build-mingw/examples/chat_media_demo.exe
+          test -f build-mingw/examples/chat_attachment_demo.exe
           test -f build-mingw/examples/data/resources/fonts/NotoSans-Regular.ttf
 
   kurlyk:

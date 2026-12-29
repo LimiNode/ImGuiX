@@ -78,9 +78,10 @@ inline std::optional<ChatFile> GetChatClipboardImageWin32(HWND owner, const Chat
 
 /// \brief Display a multi-file picker without changing the working directory.
 /// \param owner Native window handle for modality.
+/// \param multiple Permit selecting several paths.
 /// \return Selected paths, or an empty vector on cancel.
 /// \throws std::runtime_error On common dialog failure.
-inline std::vector<std::filesystem::path> PickChatPathsWin32(HWND owner) {
+inline std::vector<std::filesystem::path> PickChatPathsWithOptionsWin32(HWND owner, bool multiple) {
     std::vector<wchar_t> buffer(32768, L'\0');
     OPENFILENAMEW dialog{};
     dialog.lStructSize = sizeof(dialog);
@@ -88,7 +89,7 @@ inline std::vector<std::filesystem::path> PickChatPathsWin32(HWND owner) {
     dialog.lpstrFile = buffer.data();
     dialog.nMaxFile = static_cast<DWORD>(buffer.size());
     dialog.lpstrFilter = L"PNG, JPEG, TXT, LOG\0*.png;*.jpg;*.jpeg;*.txt;*.log\0";
-    dialog.Flags = OFN_ALLOWMULTISELECT | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST |
+    dialog.Flags = (multiple ? OFN_ALLOWMULTISELECT : 0) | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST |
                    OFN_NOCHANGEDIR | OFN_EXPLORER;
     if (!GetOpenFileNameW(&dialog)) {
         if (CommDlgExtendedError()) throw std::runtime_error("File picker failed");
@@ -108,9 +109,16 @@ inline std::vector<std::filesystem::path> PickChatPathsWin32(HWND owner) {
     return result;
 }
 
+/// \brief Display the standard multi-file picker.
+/// \param owner Native window handle for modality.
+/// \return All selected paths or an empty list on cancellation.
+inline std::vector<std::filesystem::path> PickChatPathsWin32(HWND owner) {
+    return PickChatPathsWithOptionsWin32(owner, true);
+}
+
 /// \brief Compatibility wrapper for hosts that only accept one path.
 inline std::optional<std::filesystem::path> PickChatPathWin32(HWND owner) {
-    auto paths = PickChatPathsWin32(owner);
+    auto paths = PickChatPathsWithOptionsWin32(owner, false);
     if (paths.empty()) return {};
     return paths.front();
 }

@@ -11,6 +11,7 @@
 #include <future>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace ImGuiX::Media {
@@ -66,6 +67,15 @@ public:
     }
     Result get() const { return m_future.get(); }
 
+    /// \brief Adapt an already validated host result to a Markdown image resolver.
+    /// \param result Trusted file or failure. Check authorization before returning it to a renderer.
+    /// \return An immediately readable request.
+    static std::shared_ptr<const Ticket> completed(Result result) {
+        std::promise<Result> promise;
+        promise.set_value(std::move(result));
+        return std::shared_ptr<const Ticket>(new Ticket(promise.get_future().share()));
+    }
+
 private:
     friend class MediaCache;
     explicit Ticket(std::shared_future<Result> future) : m_future(std::move(future)) {}
@@ -97,6 +107,16 @@ public:
     Request stageFrom(
             std::string display_name,
             std::function<Bytes()> read,
+            std::shared_ptr<const std::atomic_bool> cancelled = {}
+    );
+    /// \brief Decode a host buffer on the cache worker without staging or changing retention.
+    /// \param display_name Basename with the expected format.
+    /// \param bytes Immutable original, retained through decoding only.
+    /// \param cancelled Optional cancellation flag for a disappeared card or revoked permission.
+    /// \return A transient preview with no cache ID. Images contain only RGBA and text contains UTF-8 bytes.
+    Request preview(
+            std::string display_name,
+            std::shared_ptr<const Bytes> bytes,
             std::shared_ptr<const std::atomic_bool> cancelled = {}
     );
     /// \brief Reopen a temporary object from this scope by its opaque ID.
