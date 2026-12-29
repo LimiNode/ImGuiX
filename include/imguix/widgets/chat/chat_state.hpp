@@ -112,6 +112,8 @@ struct ChatState {
 
 /// \brief Synchronous UI hooks. Send and storage callbacks must copy any required inputs.
 struct ChatHooks {
+    /// With on_attachment_action, return a fresh key per card, even for deduplicated bytes.
+    /// The host owns the key namespace across draft, history and pending operations.
     std::function<std::string(const ChatFile&)> store;
     std::function<void(const ChatAttachment&)> release;
     std::function<void(const ChatAttachment&)> preview;
@@ -147,6 +149,7 @@ struct ChatHooks {
 /// \param hooks Storage and ownership callbacks.
 /// \param config Attachment policies.
 /// \return True when a reference was acquired.
+/// \note In action mode a repeated draft key is a Storage error. No release is issued for it.
 inline bool AttachChatFile(
         ChatState& state,
         const ChatFile& file,

@@ -103,6 +103,15 @@ inline bool fitsDraft(const ChatDraft& draft, std::size_t bytes, const ChatConfi
     return bytes <= remaining;
 }
 
+/// \brief Check the current draft. Only the host can also check history and pending actions.
+/// \param draft Active draft.
+/// \param key Host-provided occurrence key.
+/// \return True if the draft already holds this key.
+inline bool hasCard(const ChatDraft& draft, const std::string& key) {
+    return std::any_of(draft.attachments.begin(), draft.attachments.end(),
+        [&](const auto& card) { return card.id == key; });
+}
+
 } // namespace chat_detail
 
 inline bool AttachChatFile(
@@ -131,7 +140,10 @@ inline bool AttachChatFile(
     } catch (...) {
         return false;
     }
-    if (item.id.empty()) return false;
+    // A colliding key cannot identify a new acquisition. Releasing it might erase the first card.
+    // Legacy hosts without actions may still reference-count repeated resource IDs.
+    if (item.id.empty() || (hooks.on_attachment_action && chat_detail::hasCard(state.draft, item.id)))
+        return false;
     list.push_back(std::move(item));
     state.error = ChatError::None;
     return true;
@@ -143,8 +155,8 @@ inline bool AttachChatReference(ChatState& state, ChatAttachment item, const Cha
     const bool text = ext == ".txt" || ext == ".log";
     const bool image = ext == ".png" || ext == ".jpg" || ext == ".jpeg";
     if (list.size() >= config.max_files) state.error = ChatError::TooMany;
-    else if (item.id.empty() || !chat_detail::validName(item.name) || std::any_of(list.begin(), list.end(),
-            [&](const auto& card) { return card.id == item.id; })) state.error = ChatError::InvalidFile;
+    else if (item.id.empty() || !chat_detail::validName(item.name) || chat_detail::hasCard(state.draft, item.id))
+        state.error = ChatError::InvalidFile;
     else if ((text && item.byte_count > config.max_text_bytes) ||
              (image && item.byte_count > config.max_image_bytes)) state.error = ChatError::TooLarge;
     else if (!chat_detail::fitsDraft(state.draft, item.byte_count, config)) state.error = ChatError::TotalSize;

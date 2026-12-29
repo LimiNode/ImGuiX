@@ -145,10 +145,46 @@ namespace {
         REQUIRE(!AttachChatFile(state, {"blob", {'x'}}, hooks, config));
         REQUIRE(state.error == ChatError::InvalidFile && !imported);
     }
+
+    /// \brief Legacy resource keys can repeat until deferred actions need a unique card identity.
+    void checkStoreMigration() {
+        ChatState state;
+        ChatHooks hooks;
+        const ChatFile file{"note.txt", {'X'}};
+        int released = 0;
+        hooks.store = [](const ChatFile&) { return "shared"; };
+        hooks.release = [&](const ChatAttachment& item) { REQUIRE(item.id == "shared"); ++released; };
+        hooks.open = [](const ChatAttachment&) {};
+        REQUIRE(AttachChatFile(state, file, hooks));
+        REQUIRE(AttachChatFile(state, file, hooks));
+        DiscardChatDraft(state, hooks);
+        REQUIRE(released == 2);
+
+        hooks.on_attachment_action = [](std::string, ChatAttachmentAction) {};
+        REQUIRE(AttachChatFile(state, file, hooks));
+        REQUIRE(!AttachChatFile(state, file, hooks));
+        REQUIRE(state.error == ChatError::Storage);
+        REQUIRE(!AttachChatReference(state, {"shared", "other.txt", 1}));
+        REQUIRE(state.draft.attachments.size() == 1 && released == 2);
+        REQUIRE(state.draft.attachments.front().name == "note.txt");
+        RemoveChatAttachment(state, 0, hooks);
+        REQUIRE(released == 3);
+
+        REQUIRE(AttachChatReference(state, {"shared", "original.txt", 1}));
+        REQUIRE(!AttachChatFile(state, file, hooks));
+        REQUIRE(state.error == ChatError::Storage && released == 3);
+        hooks.store = [](const ChatFile&) { return "another-card"; };
+        REQUIRE(AttachChatFile(state, file, hooks));
+        REQUIRE(state.error == ChatError::None);
+        RemoveChatAttachment(state, 0, hooks);
+        REQUIRE(released == 4 && state.draft.attachments.size() == 1);
+        REQUIRE(state.draft.attachments.front().id == "another-card");
+    }
 } // namespace
 
 int main() {
     checkAccess();
     checkReferences();
+    checkStoreMigration();
     std::cout << "PASS  Custom ID and links, metadata, 16 GiB range source, limits, cancellation, stale and revoked results\n";
 }

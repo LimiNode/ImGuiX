@@ -36,6 +36,22 @@ The demo writes only to its own project. A temporary link expires when its last
 card disappears or the application exits. Copying it does not extend its lifetime.
 The example does not send anything to a server.
 
+### Windows checklist
+
+Use disposable files and a dedicated desktop session for clipboard tests.
+Both demos allow 12 cards and 32 MiB per draft. The widget default is four cards.
+
+- **chat_media_demo** supports multi-selection and image thumbnails. Select
+  five small files, then another seven, including Cyrillic names. Check that
+  file 13 is refused, remove one and retry. Open files by name and images
+  by thumbnail, close with Esc, send with Ctrl+Enter and repeat in history.
+  Check both languages and Windows display scaling on the target monitors.
+- **chat_attachment_demo** picks one file at a time and uses an IMG badge.
+  Copy a link before saving, save to the project, paste the link twice and
+  remove one card. Reopen the other, restart with the same directory and
+  reuse the original link. Revoke access and check all occurrences. Copy
+  Unicode text and an image to another app and verify both PNG and DIB.
+
 ## Connect a host
 
 The C++17 headers `imguix/core/media/attachment_access.hpp` and
@@ -67,6 +83,29 @@ is unchanged. During Auto paste, `paste_attachment_link` consumes a recognized
 link, including a rejected one. Returning false uses normal text processing.
 `queue_pasted_file` optionally takes ownership of a pasted file for asynchronous
 intake. Recheck draft limits when the work completes.
+
+### Migrating an existing store
+
+Before enabling `on_attachment_action`, give **every occurrence** a fresh key,
+including cards returned by `store`. Convert existing history and drafts as well.
+Keep keys unique across live messages and outstanding operations. Reuse the
+resource ID behind the keys. A content hash alone cannot identify a card.
+
+```cpp
+// Both cards refer to the same resource version. Keep this map in the host.
+std::map<std::string, ResourceId> cards;
+cards.emplace("card-17", resource_id);
+cards.emplace("card-18", resource_id);
+hooks.release = [&](const ChatAttachment& card) { cards.erase(card.id); };
+```
+
+The host reserves a fresh key before acquiring a reference and never overwrites
+an existing binding. Both entry points can only check the current draft.
+In action mode `AttachChatFile` rejects a repeated key from `store` with
+`ChatError::Storage`. It cannot tell which acquisition to release, so it leaves
+the first card intact and skips `release`. The host must prevent or roll back
+any extra acquisition. Without the action hook, legacy stores can keep returning
+reference-counted resource IDs. `AttachChatReference` always rejects duplicates.
 
 ## Read originals outside the widget
 
